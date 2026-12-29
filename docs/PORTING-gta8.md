@@ -46,7 +46,9 @@ BootShim, SimpleInit, KernelErrataPatcher). В Mu-Silicium поддержки Un
 - `dtb` — Android DT table (`0xd7b7ab1e`), собран из mainline `ums512-samsung-gta8.dtb`
   (файл `Platform/Samsung/ums512/FdtBlob_compat/gta8.dtb`, 47 480 байт)
 - AVB: `avbtool add_hash_footer --partition_name boot --partition_size 67108864 --algorithm NONE`
-- пустой `ramdisk` допустим (UEFI целиком лежит в kernel = `BootShim.bin` + `ums512_UEFI.fd`)
+- пустой `ramdisk` допустим (UEFI целиком лежит в kernel = `BootShim.bin` + `ums512_UEFI.fd`);
+  на практике для gta8 упаковщик кладёт 1-байтовый placeholder (`ramdisk_size = 1`), т.к. с
+  `ramdisk_size = 0` в паре с 32-МиБ FD образ не загрузился (см. примечание про FD ниже)
 
 ## Карта памяти
 
@@ -58,8 +60,17 @@ SVP/DRM 0xE32AE000–0xEFAAE000, FaceID 0xEFAAE000–0xEFFAE000, VDSP 0xF09AE000
 display CMA 0xFD708000–0xFF562000, writeback 0xFF562000–0xFFF80000, ramoops 0xFFF80000,
 debug-mem 0x1_00000000. Пересечений и дыр в покрытии RAM нет (проверено скриптом).
 
-UEFI: `FD_BASE = 0xCE000000`, `FD_SIZE = 0x02000000`; DXE heap `0xA0000000..0xCE000000`;
-PrePi stack `0x9FF90000..0x9FFD0000`, CPU vectors `0x9FF8C000`.
+UEFI: `FD_BASE = 0xCE000000`, `FD_SIZE = 0x01000000` (16 МиБ; задано в
+`configs/devices/gta8.conf` и `Platform/Samsung/ums512/gta8/gta8.fdf`, в карте памяти
+`UEFI FD (High)` 16 МиБ + `Main RAM 2C` 0xCF000000..0xD0000000); DXE heap
+`0xA0000000..0xCE000000`; PrePi stack `0x9FF90000..0x9FFD0000`, CPU vectors `0x9FF8C000`.
+
+> **Почему FD 16 МиБ.** Ядро в `boot.img` (`BootShim` 112 Б + FD) грузится LK по адресу
+> `0x8000`, а DTB — по `0x01f00000`. С FD 32 МиБ blob занимал `0x8000..0x2008070` и
+> перекрывал DTB (образ уходил в Download Mode). С 16 МиБ blob заканчивается на
+> `0x1008070`, до DTB остаётся ~1 МиБ. Внешний `FVMAIN_COMPACT` в 16-МиБ FD занят на
+> ~5.7 МиБ из 16 МиБ (`EFI_FV_TAKEN_SIZE = 0x576258`), внутренний сжатый `FVMAIN` —
+> ~28.8 МиБ в распакованном виде (FDF авто-подбирает его размер, `NumBlocks = 0`).
 
 ## Сборка (WSL Ubuntu 22.04)
 
@@ -81,7 +92,13 @@ cd /mnt/d/Silicium-x200
 `boot-current.img`, `dtbo-current.img`, `vbmeta-current.img`, `boot-file.img`, `ums512-samsung-gta8.dtb`, `initramfs-current`.
 
 - **Heimdall (Windows, из Download mode: Vol+ & Vol− при подключении USB):**
-  `E:\pmos\Heimdall\heimdall.exe flash --BOOT boot-gta8.img` (PIT/разметка не меняется).
+  нужен свежий Heimdall (1.4.2, MSYS2 clang64) и драйвер WinUSB на `A03CORE`
+  (`VID_04E8&PID_685D`): штатный Samsung `dg_ssudbus` libusb не открывает, поэтому один раз
+  заменяем драйвер через Zadig 2.9 (WinUSB), затем
+  `heimdall.exe print-pit --no-reboot`, `heimdall.exe flash --boot boot-gta8.img`
+  (имя раздела в PIT — строчное `boot`, не `BOOT`). После действия с `--no-reboot`
+  следующее действие требует `--resume`, либо переподключить USB.
+  Бэкапы `boot-current.img` и др. дополнительно скопированы в `E:\pmos\gta8-backup\`.
 - **С работающего pmOS по SSH (без перезагрузки в download):**
   `ssh user@192.168.2.102 'echo 412042 | sudo -S dd if=/dev/zero of=/dev/disk/by-partlabel/boot ...'` — проще залить образ через `scp` в `/tmp` и `sudo dd if=/tmp/boot-gta8.img of=/dev/disk/by-partlabel/boot bs=1M conv=fsync`, затем `sudo reboot`.
 - **Откат:** прошить `~/gta8-backup/boot-current.img` тем же способом (или `boot-file.img`).
@@ -110,6 +127,7 @@ cd /mnt/d/Silicium-x200
 - [x] Зависимости сборки в WSL
 - [x] Упаковщик `tools/pack-bootimg-gta8.sh` + `FdtBlob_compat/gta8.dtb`
 - [x] Бэкап текущих разделов и файлов pmOS
-- [ ] Первая сборка (идёт)
-- [ ] Прошивка `boot` и проверка на устройстве
+- [x] Первая сборка (13 мин 26 с, `UMS512_UEFI.fd` 32 МиБ → затем 16 МиБ)
+- [x] Прошивка `boot` и проверка на устройстве: UEFI/SimpleInit-интерфейс загружается на экране 1200×1920
+- [ ] Ввод (кнопки/тач) и USB host для установки Windows
 - [ ] Windows on ARM

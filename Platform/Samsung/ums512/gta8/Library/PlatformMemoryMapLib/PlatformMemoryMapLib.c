@@ -110,9 +110,10 @@ static ARM_MEMORY_REGION_DESCRIPTOR_EX gDeviceMemoryDescriptorEx[] = {
     {"Free RSRV2",           0x9FFE3000, 0x0001C000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
     {"Info Blk",             0x9FFFF000, 0x00001000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
 
-    /* DXE heap 0xA0000000 - 0xCE000000, UEFI FD at 0xCE000000 (configs/ums512.conf) */
+    /* DXE heap 0xA0000000 - 0xCE000000, UEFI FD at 0xCE000000 (16 MiB for gta8) */
     {"DXE Heap",             0xA0000000, 0x2E000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
-    {"UEFI FD (High)",       0xCE000000, 0x02000000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+    {"UEFI FD (High)",       0xCE000000, 0x01000000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+    {"Main RAM 2C",          0xCF000000, 0x01000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
 
     /* ---- RAM 0xD0000000 - 0x1_00000000 with gta8 TZ/display carveouts ---- */
     {"Main RAM 3A",          0xD0000000, 0x132AE000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},

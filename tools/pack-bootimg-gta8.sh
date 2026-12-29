@@ -43,7 +43,10 @@ fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-: > "$WORK/empty-ramdisk"
+# 1-byte dummy ramdisk (same convention as build.sh's `echo > ramdisk`):
+# header v2 gets a non-zero ramdisk_load_address (0x05400000) and LK always
+# has a valid ramdisk buffer, without touching the kernel/dtb area.
+printf '\0' > "$WORK/empty-ramdisk"
 
 echo "== mkbootimg (header v2, pagesize 2048)"
 python3 "$ROOTDIR/tools/mkbootimg.py" \

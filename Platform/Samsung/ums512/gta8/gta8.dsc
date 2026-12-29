@@ -17,7 +17,7 @@
   SUPPORTED_ARCHITECTURES        = AARCH64
   BUILD_TARGETS                  = DEBUG|RELEASE
   SKUID_IDENTIFIER               = DEFAULT
-  FLASH_DEFINITION               = Platform/Spreadtrum/ums512/ums512.fdf
+  FLASH_DEFINITION               = Platform/Samsung/ums512/gta8/gta8.fdf
   DEVICE_DXE_FV_COMPONENTS       = Platform/Samsung/ums512/gta8/gta8.fdf.inc
 
 !include Platform/Spreadtrum/ums512/ums512.dsc
