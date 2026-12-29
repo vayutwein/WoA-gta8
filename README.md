@@ -1,3 +1,12 @@
+# Project Silicium — UEFI for Samsung Galaxy Tab A8 (SM-X200 / gta8)
+
+> This tree is a fork of [hxzbaka/edk2-sprd](https://github.com/hxzbaka/edk2-sprd) that adds
+> a **Samsung Galaxy Tab A8 10.5 (2021), SM-X200 (gta8 / Unisoc UMS512)** device port.
+> See [docs/PORTING-gta8.md](docs/PORTING-gta8.md) (Russian) for the hardware notes, memory map
+> and porting plan.
+
+---
+
 # EDK2 UEFI firmware for Spreadtrum/Unisoc platforms
 
 ![banner_wide_dark](https://user-images.githubusercontent.com/17036722/199902341-b086ec31-8d5c-4766-953a-8b9e1492de8b.png)
