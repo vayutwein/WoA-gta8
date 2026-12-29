@@ -145,7 +145,7 @@ function _build(){
                                 ${RAM} \
 		||return "$?"
 	_call_hook platform_build_kernel||return "$?"
-#	_call_hook platform_build_bootimg||return "$?"
+	_call_hook platform_build_bootimg||return "$?"
 	echo "Build done: ${OUTDIR}/uefi-${DEVICE}-kernel"
 
 	if "${GEN_INSTALLER_ZIP}"
