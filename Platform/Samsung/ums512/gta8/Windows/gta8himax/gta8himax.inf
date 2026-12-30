@@ -1,0 +1,62 @@
+;
+; gta8himax.inf - Himax HX83102E SPI touchscreen driver for GTA8 (SM-X200)
+; ACPI\GTA8001 (DSDT device HXTS). VHF virtual HID multi-touch screen.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745A17A0-74D3-11D0-B6FE-00A0C90F57DA}
+Provider    = %ProviderName%
+CatalogFile = gta8himax.cat
+DriverVer   = 12/30/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+gta8himax.sys = 1,,
+
+[Manufacturer]
+%ProviderName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = Gta8Himax_Inst, ACPI\GTA8001
+
+[Gta8Himax_Inst.NT]
+CopyFiles = Gta8Himax_CopyFiles
+
+[Gta8Himax_Inst.NT.HW]
+AddReg = Gta8Himax_Vhf_AddReg
+
+[Gta8Himax_Vhf_AddReg]
+HKR,,"LowerFilters",0x00010000,"vhf"
+
+[Gta8Himax_CopyFiles]
+gta8himax.sys
+
+[Gta8Himax_Inst.NT.Services]
+AddService = gta8himax, 0x00000002, Gta8Himax_Service_Inst
+
+[Gta8Himax_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\gta8himax.sys
+
+[Gta8Himax_Inst.NT.Wdf]
+KmdfService = gta8himax, Gta8Himax_wdfsect
+
+[Gta8Himax_wdfsect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "Project Silicium"
+DiskName     = "GTA8 Himax Touch Driver Disk"
+DeviceDesc   = "GTA8 Himax HX83102E Touch Controller"
+ServiceDesc  = "GTA8 Himax HX83102E Touch Driver"
