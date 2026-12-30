@@ -17,3 +17,11 @@ FILE FREEFORM = 7E374E25-8E01-4FEE-87F2-390C23C606CD {
 }
 
 // Mainline device tree blob (not yet used: DTB is supplied via the boot image)
+
+// gta8 Himax HX83102E touchscreen driver (SPI2) and its SRAM firmware
+INF Platform/Samsung/ums512/gta8/Drivers/SprdHimaxTouchDxe/SprdHimaxTouchDxe.inf
+
+FILE FREEFORM = 6E2A2F0B-5D0E-4E4C-9B6B-2F0A6B4D9E11 {
+  SECTION RAW = Platform/Samsung/ums512/gta8/Firmware/hx83102e_xy_inx_firmware.bin
+  SECTION UI = "HimaxHX83102EFirmware"
+}

@@ -46,3 +46,7 @@
   gRenegadePkgTokenSpaceGuid.PcdDeviceCodeName|"gta8"
 
   gSprdTokenSpaceGuid.PcdMipiDisplayInitialized|TRUE
+
+[Components.common]
+  # Himax HX83102E SPI touchscreen (SPI2 CS0, AP GPIO145 reset)
+  Platform/Samsung/ums512/gta8/Drivers/SprdHimaxTouchDxe/SprdHimaxTouchDxe.inf

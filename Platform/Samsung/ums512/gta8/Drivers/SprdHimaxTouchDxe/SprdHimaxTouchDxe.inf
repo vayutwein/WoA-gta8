@@ -1,0 +1,47 @@
+# SprdHimaxTouchDxe.inf
+#
+# Himax HX83102E SPI zero-flash touchscreen driver for Samsung Galaxy Tab A8
+# 10.5 (2021) gta8 / SM-X200 (Himax IC on SPI2, CS0, reset AP GPIO145).
+#
+#  Copyright (c) 2026, Project Silicium contributors. All rights reserved.<BR>
+#
+#  SPDX-License-Identifier: GPL-2.0-only
+#
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = SprdHimaxTouchDxe
+  FILE_GUID                      = 4C8E0F2A-6B1D-4E7C-9A55-3D2F8B1C7E60
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = SprdHimaxTouchDxeEntry
+
+[Sources]
+  SprdHimaxTouchDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Silicon/Spreadtrum/SprdPkg/SprdPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  MemoryAllocationLib
+  PrintLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gEfiEventExitBootServicesGuid
+
+[Protocols]
+  gEfiAbsolutePointerProtocolGuid
+  gEfiFirmwareVolume2ProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gSprdGpioProtocolGuid
+
+[Depex]
+  gSprdGpioProtocolGuid
