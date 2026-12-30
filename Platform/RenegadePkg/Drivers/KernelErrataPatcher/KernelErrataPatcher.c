@@ -14,10 +14,106 @@
 **/
 #include "KernelErrataPatcher.h"
 
+#include <Protocol/SimpleFileSystem.h>
+
 #define SILENT 1
 
 STATIC BL_ARCH_SWITCH_CONTEXT BlpArchSwitchContext = NULL;
 STATIC EFI_EXIT_BOOT_SERVICES EfiExitBootServices  = NULL;
+
+/* ------------------------------------------------------------------ */
+/* Diagnostic log to ESP (\gta8_kp.log)                               */
+/* ------------------------------------------------------------------ */
+
+STATIC CHAR8 mKpLog[4096];
+STATIC UINTN mKpLogLen = 0;
+
+STATIC VOID KpLogStr(CONST CHAR8 *Str) {
+  while (*Str != '\0' && mKpLogLen < (sizeof(mKpLog) - 1)) {
+    mKpLog[mKpLogLen++] = *Str++;
+  }
+  mKpLog[mKpLogLen] = '\0';
+}
+
+STATIC VOID KpLogHex(UINT64 Value) {
+  STATIC CONST CHAR8 Hex[] = "0123456789ABCDEF";
+  CHAR8              Buf[19];
+  UINTN              Index;
+
+  Buf[0] = '0';
+  Buf[1] = 'x';
+  for (Index = 0; Index < 16; Index++) {
+    Buf[2 + Index] = Hex[(Value >> (60 - 4 * Index)) & 0xF];
+  }
+  Buf[18] = '\0';
+  KpLogStr(Buf);
+}
+
+STATIC VOID KpFlushLog(VOID) {
+  EFI_STATUS                      Status;
+  EFI_HANDLE                     *Handles = NULL;
+  UINTN                           HandleCount = 0;
+  UINTN                           Index;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
+  EFI_FILE_PROTOCOL              *Root;
+  EFI_FILE_PROTOCOL              *File;
+  EFI_FILE_PROTOCOL              *Probe;
+  UINTN                           WriteLen;
+
+  if (mKpLogLen == 0) {
+    return;
+  }
+
+  Status = gBS->LocateHandleBuffer(
+      ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &HandleCount,
+      &Handles);
+  if (EFI_ERROR(Status) || Handles == NULL) {
+    return;
+  }
+
+  for (Index = 0; Index < HandleCount; Index++) {
+    Fs = NULL;
+    Root = NULL;
+    if (EFI_ERROR(gBS->HandleProtocol(
+            Handles[Index], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs)) ||
+        Fs == NULL) {
+      continue;
+    }
+    if (EFI_ERROR(Fs->OpenVolume(Fs, &Root)) || Root == NULL) {
+      continue;
+    }
+
+    Probe = NULL;
+    Status = Root->Open(Root, &Probe, L"EFI\\Microsoft\\Boot\\bootmgfw.efi",
+                        EFI_FILE_MODE_READ, 0);
+    if (EFI_ERROR(Status) || Probe == NULL) {
+      Root->Close(Root);
+      continue;
+    }
+    Probe->Close(Probe);
+
+    File = NULL;
+    Status = Root->Open(Root, &File, L"gta8_kp.log",
+                        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0);
+    if (!EFI_ERROR(Status) && File != NULL) {
+      File->Delete(File);
+    }
+
+    File = NULL;
+    Status = Root->Open(
+        Root, &File, L"gta8_kp.log",
+        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
+    if (!EFI_ERROR(Status) && File != NULL) {
+      WriteLen = mKpLogLen;
+      File->Write(File, &WriteLen, mKpLog);
+      File->Flush(File);
+      File->Close(File);
+    }
+    Root->Close(Root);
+    break;
+  }
+  FreePool(Handles);
+}
 
 #if SILENT == 0
 #define FirmwarePrint(x, ...) Print(x, __VA_ARGS__);
@@ -154,6 +250,81 @@ VOID KernelErrataPatcherApplyPsciMemoryProtectionPatches(
   }
 }
 
+VOID KernelErrataPatcherApplyPsciLowStubLimitPatches(
+    EFI_PHYSICAL_ADDRESS Base, UINTN Size, BOOLEAN IsInFirmwareContext)
+{
+  // Unisoc EL3 firmware (SML plat_validate_ns_entrypoint) only accepts PSCI
+  // CPU_ON physical entrypoints in 0x80000000..0xFEFFFFFF (and the high
+  // alias 0x880000000..0xFFFFFFFFF), returning PSCI_E_INVALID_ADDRESS (-9)
+  // for 0xFF000000..0x87FFFFFFF (causing Windows 0xA0 INTERNAL_POWER_ERROR
+  // 0xBEEF/0x8003 once Windows brings up secondary CPUs).
+  //
+  // In HalpAllocateLowStub (ntoskrnl.exe), Windows allocates the 1-page
+  // secondary-CPU startup stub via MmAllocateContiguousNodeMemory with:
+  //   MOVZ X0, #0x1000           (00 00 82 D2)  NumberOfBytes = 4096
+  //   MOVZ X1, #0x0              (01 00 80 D2)  LowestAcceptableAddress = 0
+  //   ORR  X2, XZR, #0x7FFF...   (E2 BB 40 B2)  HighestAcceptableAddress = 128TB
+  //   MOVZ X3, #0x0              (03 00 80 D2)  BoundaryAddressMultiple = 0
+  //
+  // Replace that single 4-byte X2 load with:
+  //   MOVZ X2, #0xFEFF, LSL #16  (E2 DF BF D2)  HighestAcceptableAddress = 0xFEFF0000
+  // so Windows allocates HalpLowStub inside 0x80000000..0xFEFEFFFF while
+  // keeping all system RAM available to the OS.
+  UINT8                LowStubLimitInsn[] = {0xE2, 0xDF, 0xBF, 0xD2};
+  EFI_PHYSICAL_ADDRESS PatternMatch       = FindPattern(
+      Base, Size, "00 00 82 D2 01 00 80 D2 E2 BB 40 B2 03 00 80 D2");
+  EFI_PHYSICAL_ADDRESS PatchAddr          = 0;
+
+  if (PatternMatch == 0) {
+    // Fallback for Windows builds using 48-bit (0xFFFFFFFFFFFF) or -1 limit
+    PatternMatch = FindPattern(
+        Base, Size, "00 00 82 D2 01 00 80 D2 E2 BF 40 B2 03 00 80 D2");
+  }
+  if (PatternMatch == 0) {
+    PatternMatch = FindPattern(
+        Base, Size, "00 00 82 D2 01 00 80 D2 02 00 80 92 03 00 80 D2");
+  }
+  if (PatternMatch != 0) {
+    PatchAddr = PatternMatch + ARM64_TOTAL_INSTRUCTION_LENGTH(2);
+  }
+  else {
+    // Windows 11 25H2 (build 26200) emits the arguments in a different order:
+    //   mov x0,#0x1000; mov w5,#0x80000000; mov w4,#4; mov x3,#0;
+    //   mov x2,#0x7FFFFFFFFFFF; mov x1,#0
+    PatternMatch = FindPattern(
+        Base, Size, "03 00 80 D2 E2 BB 40 B2 01 00 80 D2");
+    if (PatternMatch != 0) {
+      PatchAddr = PatternMatch + ARM64_TOTAL_INSTRUCTION_LENGTH(1);
+    }
+  }
+
+  KpLogStr("LS match=");
+  KpLogHex(PatternMatch);
+  KpLogStr(" patch=");
+  KpLogHex(PatchAddr);
+  if (PatchAddr != 0) {
+    UINT32 Before = *(volatile UINT32 *)(UINTN)PatchAddr;
+
+    if (IsInFirmwareContext) {
+      FirmwarePrint(
+          L"HalpAllocateLowStub limit -> (phys) 0x%p\n", PatchAddr);
+    }
+    else {
+      ContextPrint(
+          L"HalpAllocateLowStub limit -> (virt) 0x%p\n", PatchAddr);
+    }
+
+    CopyMemory(
+        PatchAddr, (EFI_PHYSICAL_ADDRESS)LowStubLimitInsn,
+        sizeof(LowStubLimitInsn));
+    KpLogStr(" before=");
+    KpLogHex(Before);
+    KpLogStr(" after=");
+    KpLogHex(*(volatile UINT32 *)(UINTN)PatchAddr);
+  }
+  KpLogStr("\n");
+}
+
 EFI_STATUS
 EFIAPI
 KernelErrataPatcherExitBootServices(
@@ -165,6 +336,15 @@ KernelErrataPatcherExitBootServices(
   // Might be called multiple times by winload in a loop failing few times
   gBS->ExitBootServices = EfiExitBootServices;
 
+  mKpLogLen = 0;
+  KpLogStr("KP enter ret=");
+  KpLogHex(returnAddress);
+  KpLogStr(" x19=");
+  KpLogHex((UINT64)(UINTN)loaderBlockX19);
+  KpLogStr(" x20=");
+  KpLogHex((UINT64)(UINTN)loaderBlockX20);
+  KpLogStr("\n");
+
   PLOADER_PARAMETER_BLOCK loaderBlock = loaderBlockX19;
 
   if (loaderBlock == NULL ||
@@ -174,25 +354,52 @@ KernelErrataPatcherExitBootServices(
 
   if (loaderBlock == NULL ||
       ((EFI_PHYSICAL_ADDRESS)loaderBlock & 0xFFFFFFF000000000) == 0) {
+    KpLogStr("BAD loaderBlock\n");
     FirmwarePrint(
         L"Failed to find OslLoaderBlock! loaderBlock -> 0x%p\n", loaderBlock);
     goto exit;
   }
+  KpLogStr("loaderBlock=");
+  KpLogHex((UINT64)(UINTN)loaderBlock);
+  KpLogStr("\n");
 
-  EFI_PHYSICAL_ADDRESS PatternMatch = FindPattern(
-      returnAddress, SCAN_MAX,
-      "1F 04 00 71 33 11 88 9A 28 00 40 B9 1F 01 00 6B");
+  EFI_PHYSICAL_ADDRESS PatternMatch;
 
-  // BlpArchSwitchContext
-  BlpArchSwitchContext =
-      (BL_ARCH_SWITCH_CONTEXT)(PatternMatch - ARM64_TOTAL_INSTRUCTION_LENGTH(9));
+  // Windows 11 25H2 (build 26200) winload.efi: BlpArchSwitchContext selects
+  // the saved context (cmp w19, #1; csel x23, x9, x8, ne; bl ...;
+  // cmp w0, w19) 24 instructions after function entry. Search a bounded
+  // window (rest of winload image) first to avoid a 100MB scan.
+  PatternMatch = FindPattern(
+      returnAddress, 0x400000,
+      "7F 06 00 71 37 11 88 9A 1E 00 00 94 1F 00 13 6B");
+  if (PatternMatch != 0) {
+    BlpArchSwitchContext = (BL_ARCH_SWITCH_CONTEXT)(
+        PatternMatch - ARM64_TOTAL_INSTRUCTION_LENGTH(24));
+  }
+  else {
+    PatternMatch = FindPattern(
+        returnAddress, SCAN_MAX,
+        "1F 04 00 71 33 11 88 9A 28 00 40 B9 1F 01 00 6B");
+    if (PatternMatch != 0) {
+      BlpArchSwitchContext =
+          (BL_ARCH_SWITCH_CONTEXT)(PatternMatch - ARM64_TOTAL_INSTRUCTION_LENGTH(9));
+    }
+  }
 
   if (PatternMatch == 0 || (PatternMatch & 0xFFFFFFF000000000) != 0) {
+    KpLogStr("BAD BlpArchSwitchContext match=");
+    KpLogHex(PatternMatch);
+    KpLogStr(" fn=");
+    KpLogHex((UINT64)(UINTN)BlpArchSwitchContext);
+    KpLogStr("\n");
     FirmwarePrint(
         L"Failed to find BlpArchSwitchContext! BlpArchSwitchContext -> 0x%p\n",
         BlpArchSwitchContext);
     goto exit;
   }
+  KpLogStr("BlpArchSwitchContext=");
+  KpLogHex((UINT64)(UINTN)BlpArchSwitchContext);
+  KpLogStr("\n");
 
   FirmwarePrint(L"OslFwpKernelSetupPhase1   -> (phys) 0x%p\n", returnAddress);
   FirmwarePrint(L"OslLoaderBlock            -> (virt) 0x%p\n", loaderBlock);
@@ -248,6 +455,12 @@ KernelErrataPatcherExitBootServices(
   EFI_PHYSICAL_ADDRESS kernelBase = (EFI_PHYSICAL_ADDRESS)kernelModule.DllBase;
   UINTN                kernelSize = kernelModule.SizeOfImage;
 
+  KpLogStr("kernelBase=");
+  KpLogHex(kernelBase);
+  KpLogStr(" kernelSize=");
+  KpLogHex(kernelSize);
+  KpLogStr("\n");
+
   ContextPrint(L"OsKernel                  -> (virt) 0x%p\n", kernelBase);
 
   if (kernelBase != 0 && kernelSize != 0) {
@@ -262,6 +475,8 @@ KernelErrataPatcherExitBootServices(
         kernelBase, kernelSize, FALSE);
     KernelErrataPatcherApplyPsciMemoryProtectionPatches(
         kernelBase, kernelSize, FALSE);
+    KernelErrataPatcherApplyPsciLowStubLimitPatches(
+        kernelBase, kernelSize, FALSE);
   }
 
 exitToFirmware:
@@ -270,6 +485,9 @@ exitToFirmware:
 
 exit:
   FirmwarePrint(L"OslFwpKernelSetupPhase1   <- (phys) 0x%p\n", returnAddress);
+
+  KpLogStr("KP exit\n");
+  KpFlushLog();
 
   // Call the original
   return gBS->ExitBootServices(ImageHandle, MapKey);

@@ -40,5 +40,8 @@
 [Guids]
   gEfiEventExitBootServicesGuid       ## CONSUMES
 
+[Protocols]
+  gEfiSimpleFileSystemProtocolGuid    ## CONSUMES
+
 [Depex]
   TRUE
