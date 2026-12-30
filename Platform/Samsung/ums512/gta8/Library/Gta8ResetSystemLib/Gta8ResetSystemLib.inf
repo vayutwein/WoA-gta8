@@ -1,0 +1,32 @@
+## @file
+#  ResetSystemLib implementation for Samsung gta8 (SC2730 PMIC reset).
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010019
+  BASE_NAME                      = Gta8ResetSystemLib
+  FILE_GUID                      = 4b0f6f0e-5d9a-4f1e-9d6c-2c1a7e8b3a01
+  MODULE_TYPE                    = DXE_RUNTIME_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = ResetSystemLib|DXE_RUNTIME_DRIVER
+  CONSTRUCTOR                    = Gta8ResetSystemLibConstructor
+
+[Sources]
+  Gta8ResetSystemLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  IoLib
+  DebugLib
+  DxeServicesTableLib
+  UefiBootServicesTableLib
+  UefiRuntimeLib
+
+[Guids]
+  gEfiEventVirtualAddressChangeGuid

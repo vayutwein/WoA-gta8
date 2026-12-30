@@ -38,6 +38,9 @@ static ARM_MEMORY_REGION_DESCRIPTOR_EX gDeviceMemoryDescriptorEx[] = {
     {"AP_EIC_BANK1",      0x32030000, 0x00001000, AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE},
     {"AP_GPIO",           0x32070000, 0x00010000, AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE},
     {"AON_I2C",           0x32060000, 0x00001000, AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE},
+    /* ADI: mapped as MMIO.  Gta8ResetSystemLib's constructor adds the
+       EFI_MEMORY_RUNTIME attribute so Windows maps the whole 1 MiB window
+       as device memory and calls UEFI ResetSystem with a valid mapping. */
     {"ADI",               0x32100000, 0x00100000, AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE},
     {"AP_EIC_BANK2",      0x32230000, 0x00001000, AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE},
     {"AP_EFUSE",          0x32240000, 0x00001000, AddDev, MMAP_IO, UNCACHEABLE, MmIO, NS_DEVICE},

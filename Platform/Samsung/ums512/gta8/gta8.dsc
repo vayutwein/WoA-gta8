@@ -31,6 +31,10 @@
   # from the mainline ums512-samsung-gta8 device tree.
   PlatformMemoryMapLib|Platform/Samsung/ums512/gta8/Library/PlatformMemoryMapLib/PlatformMemoryMapLib.inf
 
+  # SC2730 PMIC reset/poweroff over ADI instead of PSCI SMC, which LK
+  # leaves ineffective on UMS512 (Linux also resets via the PMIC).
+  ResetSystemLib|Platform/Samsung/ums512/gta8/Library/Gta8ResetSystemLib/Gta8ResetSystemLib.inf
+
 [PcdsFixedAtBuild.common]
   # LK leaves the panel initialized in 1200x1920 (portrait) with a 32bpp
   # splash framebuffer at 0x9E000000 (see framebuffer_region in the mainline DTS).
