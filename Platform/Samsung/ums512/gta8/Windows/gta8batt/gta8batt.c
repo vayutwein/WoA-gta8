@@ -30,7 +30,7 @@
 #include <wmilib.h>
 #include <ntstrsafe.h>
 
-#define GTA8BATT_BUILD_ID "GTA8-BATT-WIN-r1-20261230"
+#define GTA8BATT_BUILD_ID "GTA8-BATT-WIN-r4-20261231"
 
 /* ------------------------------------------------------------------ */
 /* Platform resources                                                 */
@@ -212,6 +212,8 @@
 #define F_IINLIM        BF(0x00, 0, 0x3F)
 #define F_CONV_RATE     BF(0x02, 6, 0x01)
 #define F_BOOSTF        BF(0x02, 5, 0x01)
+#define F_ICO_EN        BF(0x02, 4, 0x01)
+#define F_AUTO_DPDM_EN  BF(0x02, 0, 0x01)
 #define F_CHG_CFG       BF(0x03, 4, 0x01)
 #define F_SYSVMIN       BF(0x03, 1, 0x07)
 #define F_ICHG          BF(0x04, 0, 0x7F)
@@ -229,7 +231,13 @@
 #define F_DEV_REV       BF(0x14, 0, 0x03)
 
 /* BQ25890 init values from the gta8 device tree / Linux bq25890 driver */
-#define BQ_INIT_IINLIM  31U     /* 1650 mA */
+#define BQ_INIT_IINLIM  63U     /* 3250 mA (max) */
+/* On this board D+/D- are handled by the SC2730 Type-C/PD block, not by the
+   BQ25890: the charger sees an "Unknown Adapter" after plug-in and overwrites
+   IINLIM with 0x08 (500 mA).  Windows has no Type-C/PD stack, so re-apply the
+   maximum input limit while VBUS is present; VINDPM (4.6 V) folds the current
+   back if the adapter cannot supply it. */
+#define BQ_ONLINE_IINLIM 63U    /* 3250 mA */
 #define BQ_INIT_ICHG    45U     /* 2880 mA (2900 mA request) */
 #define BQ_INIT_VREG    35U     /* 4400 mV */
 #define BQ_INIT_ITERM   1U      /* 128 mA */
@@ -338,6 +346,7 @@ typedef struct _DEVICE_CONTEXT {
     UINT32 Polls;
     UINT32 Notifies;
     UINT32 Changes;
+    UINT32 OnlineTicks;
     BOOLEAN FirstSample;
 
     /* Log */
@@ -1108,6 +1117,8 @@ static NTSTATUS BqInit(PDEVICE_CONTEXT Ctx, BOOLEAN LogDetail)
         !NT_SUCCESS(BqFieldWrite(Ctx, F_BOOSTV, BQ_INIT_BOOSTV)) ||
         !NT_SUCCESS(BqFieldWrite(Ctx, F_BOOSTI, BQ_INIT_BOOSTI)) ||
         !NT_SUCCESS(BqFieldWrite(Ctx, F_BOOSTF, 0)) ||
+        !NT_SUCCESS(BqFieldWrite(Ctx, F_ICO_EN, 0)) ||
+        !NT_SUCCESS(BqFieldWrite(Ctx, F_AUTO_DPDM_EN, 0)) ||
         !NT_SUCCESS(BqFieldWrite(Ctx, F_EN_ILIM, 0)) ||
         !NT_SUCCESS(BqFieldWrite(Ctx, F_TREG, BQ_INIT_TREG)) ||
         !NT_SUCCESS(BqFieldWrite(Ctx, F_BATCMP, 0)) ||
@@ -1181,7 +1192,7 @@ static VOID Gta8BattUpdate(PDEVICE_CONTEXT Ctx, BOOLEAN ForceLog)
     BOOLEAN Online;
     BOOLEAN Charging;
     BOOLEAN Changed = FALSE;
-    ULONG OldPowerState, OldCapacity;
+    ULONG OldPowerState, OldCapacity, CapacityMwh;
     BOOLEAN SaveCap = FALSE;
     int OcvCap = 0;
     INT64 OcvUv = 0;
@@ -1257,6 +1268,50 @@ static VOID Gta8BattUpdate(PDEVICE_CONTEXT Ctx, BOOLEAN ForceLog)
         PgStat = (Regs[BQ_REG_STATUS] & 0x04U) != 0U;
         Hiz = (Regs[BQ_REG_EN_HIZ] & 0x80U) != 0U;
         Online = PgStat && !Hiz;
+        if (Online) {
+            BOOLEAN Rewrote = FALSE;
+            UINT8 Iinlim = Regs[BQ_REG_EN_HIZ] & 0x3FU;
+            if (Iinlim != BQ_ONLINE_IINLIM) {
+                NTSTATUS WrSt = BqFieldWrite(Ctx, F_IINLIM, BQ_ONLINE_IINLIM);
+                UINT8 ReadBack = 0;
+                if (NT_SUCCESS(WrSt) &&
+                    NT_SUCCESS(BqReadReg(Ctx, BQ_REG_EN_HIZ, &ReadBack))) {
+                    Gta8BattLog(Ctx, "bq: IINLIM %u -> %u (%u mA) while online, readback=%u\r\n",
+                                Iinlim, BQ_ONLINE_IINLIM,
+                                100U + 50U * BQ_ONLINE_IINLIM, ReadBack & 0x3FU);
+                    Regs[BQ_REG_EN_HIZ] = ReadBack;
+                    Rewrote = TRUE;
+                }
+            }
+            /* Bypass the chip's own D+/D- detection (D+/D- are handled by the
+               SC2730): with AUTO_DPDM_EN=1 the BQ25890 detects an "Unknown
+               Adapter" on VBUS plug-in, sets IINLIM=500 mA and enters IINDPM;
+               keep auto detection off, ICO off and continuous ADC on. */
+            if ((Regs[BQ_REG_ADC_CFG] & 0x51U) != 0x40U) {
+                NTSTATUS WrSt;
+                UINT8 ReadBack = 0;
+                WrSt = BqFieldWrite(Ctx, F_AUTO_DPDM_EN, 0);
+                if (NT_SUCCESS(WrSt)) {
+                    WrSt = BqFieldWrite(Ctx, F_ICO_EN, 0);
+                }
+                if (NT_SUCCESS(WrSt)) {
+                    WrSt = BqFieldWrite(Ctx, F_CONV_RATE, 1);
+                }
+                if (NT_SUCCESS(WrSt) &&
+                    NT_SUCCESS(BqReadReg(Ctx, BQ_REG_ADC_CFG, &ReadBack))) {
+                    Gta8BattLog(Ctx, "bq: reg02 %02x -> %02x (AUTO_DPDM=%u ICO=%u CONV=%u)\r\n",
+                                Regs[BQ_REG_ADC_CFG], ReadBack,
+                                ReadBack & 0x01U, (ReadBack >> 4) & 1U,
+                                (ReadBack >> 6) & 1U);
+                    Regs[BQ_REG_ADC_CFG] = ReadBack;
+                    Rewrote = TRUE;
+                }
+            }
+            if (Rewrote) {
+                (VOID)BqReadReg(Ctx, BQ_REG_STATUS, &Regs[BQ_REG_STATUS]);
+                (VOID)BqReadReg(Ctx, BQ_REG_IDPM, &Regs[BQ_REG_IDPM]);
+            }
+        }
         Charging = Online && (ChgStat == 1 || ChgStat == 2);
     } else {
         Online = VbusPmic;
@@ -1279,7 +1334,9 @@ static VOID Gta8BattUpdate(PDEVICE_CONTEXT Ctx, BOOLEAN ForceLog)
             Cap = OcvCap;
         } else {
             WdfWaitLockAcquire(Ctx->StateLock, NULL);
-            Cap = (int)Ctx->BatteryStatus.Capacity;
+            Cap = (int)(((UINT64)Ctx->BatteryStatus.Capacity * 100U +
+                         GTA8_BAT_DESIGN_CAP_MWH / 2U) /
+                        GTA8_BAT_DESIGN_CAP_MWH);
             WdfWaitLockRelease(Ctx->StateLock);
         }
     }
@@ -1327,15 +1384,19 @@ static VOID Gta8BattUpdate(PDEVICE_CONTEXT Ctx, BOOLEAN ForceLog)
     }
 
     /* ---- Update shared state ---- */
+    /* BATTERY_STATUS.Capacity is in mWh unless BATTERY_CAPACITY_RELATIVE is
+       set in BATTERY_INFORMATION.Capabilities.  Win32_Battery derives
+       EstimatedChargeRemaining/EstimatedRunTime from it and FullChargedCapacity. */
+    CapacityMwh = (ULONG)(((INT64)Pct * (INT64)GTA8_BAT_DESIGN_CAP_MWH + 50) / 100);
     WdfWaitLockAcquire(Ctx->StateLock, NULL);
     OldPowerState = Ctx->BatteryStatus.PowerState;
     OldCapacity = Ctx->BatteryStatus.Capacity;
     Ctx->BatteryStatus.PowerState = PowerState;
-    Ctx->BatteryStatus.Capacity = (ULONG)Pct;
+    Ctx->BatteryStatus.Capacity = CapacityMwh;
     Ctx->BatteryStatus.Voltage = Voltage;
     Ctx->BatteryStatus.Rate = Rate;
     Ctx->Temperature = (ULONG)TempK10;
-    if (OldPowerState != PowerState || OldCapacity != (ULONG)Pct) {
+    if (OldPowerState != PowerState || OldCapacity != CapacityMwh) {
         Changed = TRUE;
     }
     if (Ctx->LastSavedCap != (LONG)Pct) {
@@ -1352,11 +1413,16 @@ static VOID Gta8BattUpdate(PDEVICE_CONTEXT Ctx, BOOLEAN ForceLog)
 
     /* ---- Logging ---- */
     if (Changed || ForceLog || Ctx->FirstSample) {
-        Gta8BattLog(Ctx, "batt: ps=0x%x cap=%d%% v=%u mV rate=%d mW temp=%d.%dC chg=%d pg=%d hiz=%d online=%d fgu=%d bq=%d\r\n",
-                    PowerState, Pct, Voltage, Rate,
-                    (int)(TempK10 / 10), (int)(TempK10 % 10),
-                    ChgStat, PgStat ? 1 : 0, Hiz ? 1 : 0, Online ? 1 : 0,
-                    FguOk ? 1 : 0, BqOk ? 1 : 0);
+        {
+            int TempC10 = (int)TempK10 - 2732;
+            int TempC = TempC10 >= 0 ? TempC10 / 10 : -((-TempC10) / 10);
+            int TempF = TempC10 >= 0 ? (TempC10 % 10) : ((-TempC10) % 10);
+            Gta8BattLog(Ctx, "batt: ps=0x%x cap=%d%% (%u mWh) v=%u mV rate=%d mW temp=%d.%dC (K10=%d) chg=%d pg=%d hiz=%d online=%d fgu=%d bq=%d\r\n",
+                        PowerState, Pct, CapacityMwh, Voltage, Rate,
+                        TempC, TempF, (int)TempK10,
+                        ChgStat, PgStat ? 1 : 0, Hiz ? 1 : 0, Online ? 1 : 0,
+                        FguOk ? 1 : 0, BqOk ? 1 : 0);
+        }
         if (FguOk || BqOk) {
             Gta8BattLog(Ctx, "raw: fgu vol=0x%04x cur=0x%04x vbuf=0x%04x cbuf=0x%04x ocv=0x%04x pocv=0x%04x ua=0x%04x vall=0x%04x valh=0x%04x ocv=%d uV ocv_cap=%d%%\r\n",
                         VolRaw, CurRaw, VolBuf, CurBuf, OcvRaw, PocvRaw,
@@ -1381,6 +1447,24 @@ static VOID Gta8BattUpdate(PDEVICE_CONTEXT Ctx, BOOLEAN ForceLog)
                     FguOk ? 1 : 0, BqOk ? 1 : 0,
                     Ctx->I2cErrors, Ctx->BqReadErrors, Ctx->FguErrors,
                     Ctx->Notifies, Ctx->Changes);
+    }
+    if (Online) {
+        Ctx->OnlineTicks++;
+        if (BqOk && (Ctx->OnlineTicks % 5U) == 1U) {
+            int IdpmLim = (int)(Regs[BQ_REG_IDPM] & 0x3FU);
+            int IchgrMa = (int)(Regs[BQ_REG_ICHGR] & 0x7FU) * 50;
+            int VbusMv = 2600 + (int)(Regs[BQ_REG_VBUSV] & 0x7FU) * 100;
+            Gta8BattLog(Ctx,
+                        "bqmon: on#%u r00=%02x r02=%02x r04=%02x r06=%02x r07=%02x r0b=%02x r0c=%02x r0d=%02x r11=%02x r12=%02x r13=%02x | vbus=%d ichg=%d idpm_lim=%d(%d mA) idpm=%u vdpm=%u fgu_ma=%d rate=%d\r\n",
+                        Ctx->OnlineTicks, Regs[0], Regs[2], Regs[4], Regs[6], Regs[7],
+                        Regs[11], Regs[12], Regs[13], Regs[17], Regs[18], Regs[19],
+                        VbusMv, IchgrMa, IdpmLim, 100 + 50 * IdpmLim,
+                        (Regs[19] >> 6) & 1U, (Regs[19] >> 7) & 1U,
+                        CurMa, (int)Rate);
+            Gta8BattFlushLog(Ctx);
+        }
+    } else {
+        Ctx->OnlineTicks = 0;
     }
     Ctx->FirstSample = FALSE;
 
@@ -1535,7 +1619,7 @@ static VOID Gta8BattInitStatic(PDEVICE_CONTEXT Ctx)
     RtlStringCchCopyW(Ctx->UniqueId, MAX_BATTERY_STRING_SIZE, L"GTA8-BATTERY-WIOL-6301AA");
 
     Ctx->BatteryStatus.PowerState = BATTERY_POWER_ON_LINE;
-    Ctx->BatteryStatus.Capacity = 50;
+    Ctx->BatteryStatus.Capacity = GTA8_BAT_DESIGN_CAP_MWH / 2;
     Ctx->BatteryStatus.Voltage = BATTERY_UNKNOWN_VOLTAGE;
     Ctx->BatteryStatus.Rate = BATTERY_UNKNOWN_RATE;
     Ctx->LastSavedCap = -1;
