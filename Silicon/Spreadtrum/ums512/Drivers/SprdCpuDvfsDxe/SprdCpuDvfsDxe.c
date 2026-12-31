@@ -246,6 +246,12 @@ DvfsReadCfgMode (
 /* SoC register bases (UMS512). */
 #define CPUDVFS_BASE        0x322A8000U
 #define TOP_DVFS_BASE       0x322A0000U
+/* Scratch page (former Capsule Header slot) backing the mandatory CPPC
+   Reference/Delivered performance counters and PerformanceLimited register.
+   Exposed as MMIO in PlatformMemoryMapLib so Windows ARM64 can map it with
+   MmMapIoSpaceEx (a cached RAM mapping would make the non-cached mapping
+   fail and InitAcpiCpc would abort).  The OS only reads these (always 0). */
+#define CPPC_SCRATCH_BASE   0x9FFE2000U
 #define ANLG_G2_BASE        0x323B0000U
 #define ANLG_G3_BASE        0x323C0000U
 #define AON_APB_BASE        0x327D0000U
@@ -1297,6 +1303,23 @@ SprdCpuDvfsDxeInitialize (
   UINTN              Index;
 
   mDvfsLogLen = 0;
+  DvfsLog ("cppc scratch pre: %08x %08x %08x %08x %08x\r\n",
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x00U),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x04U),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x08U),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x0CU),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x10U));
+  MmioWrite32 (CPPC_SCRATCH_BASE + 0x00U, 0);
+  MmioWrite32 (CPPC_SCRATCH_BASE + 0x04U, 0);
+  MmioWrite32 (CPPC_SCRATCH_BASE + 0x08U, 0);
+  MmioWrite32 (CPPC_SCRATCH_BASE + 0x0CU, 0);
+  MmioWrite32 (CPPC_SCRATCH_BASE + 0x10U, 0);
+  DvfsLog ("cppc scratch post: %08x %08x %08x %08x %08x\r\n",
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x00U),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x04U),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x08U),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x0CU),
+           (UINTN)MmioRead32 (CPPC_SCRATCH_BASE + 0x10U));
   Mode = DvfsReadCfgMode ();
   DvfsLog ("%a mode=%u\r\n", DVFS_BUILD_ID, Mode);
   DvfsLog ("init: enter\r\n");
