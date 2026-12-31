@@ -50,3 +50,6 @@
 [Components.common]
   # Himax HX83102E SPI touchscreen (SPI2 CS0, AP GPIO145 reset)
   Platform/Samsung/ums512/gta8/Drivers/SprdHimaxTouchDxe/SprdHimaxTouchDxe.inf
+
+  # UMS512 hardware CPU DVFS init (runs both clusters at their highest OPP)
+  Silicon/Spreadtrum/ums512/Drivers/SprdCpuDvfsDxe/SprdCpuDvfsDxe.inf
