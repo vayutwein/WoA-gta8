@@ -16,6 +16,7 @@ $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $tools = $PSScriptRoot
 $repo  = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..\..\..')).Path
 $out   = Join-Path $repo 'out'
+$images = Join-Path $repo 'images'
 $logs  = Join-Path $out 'logs_sdio'
 $serial = 'R9JT403T5PM'
 $repoWsl = (& wsl.exe wslpath -a ($repo -replace '\\','/') 2>$null | Out-String).Trim()
@@ -166,7 +167,7 @@ if ($state -eq 'twrp') {
     if (-not $SkipPull) { Pull-And-Decode }
 
     Step 'stage UMS boot image + flash p37'
-    & adb -s $serial push (Join-Path $out 'boot-pmos-ums.img') /tmp/boot-pmos-ums.img 2>&1 | Out-Null
+    & adb -s $serial push (Join-Path $images 'boot-pmos-ums.img') /tmp/boot-pmos-ums.img 2>&1 | Out-Null
     & adb -s $serial push (Join-Path $tools 'twrp_flash_ums.sh') /tmp/twrp_flash_ums.sh 2>&1 | Out-Null
     $fout = & adb -s $serial shell 'sh /tmp/twrp_flash_ums.sh' 2>&1 | Out-String
     Write-Host $fout.Trim()

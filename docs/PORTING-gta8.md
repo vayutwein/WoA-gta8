@@ -1,4 +1,4 @@
-# Project Silicium — Samsung Galaxy Tab A8 10.5 (SM-X200) port
+# Samsung Galaxy Tab A8 10.5 (SM-X200) port
 
 Порт UEFI-прошивки (EDK2) на планшет **Samsung Galaxy Tab A8 10.5 (2021)**, Wi-Fi модель
 **SM-X200** (кодовое имя Samsung — *gta8*), SoC **Unisoc UMS512 / Tiger T618** (SharkL5Pro).
@@ -7,7 +7,11 @@
 База: форк [hxzbaka/edk2-sprd](https://github.com/hxzbaka/edk2-sprd) (EDK2-порт для
 Spreadtrum/Unisoc), где UMS512 уже поддержан (дисплей, PMIC, eMMC, USB, GPIO, I2C, ACPI,
 BootShim, SimpleInit, KernelErrataPatcher). В Mu-Silicium поддержки Unisoc нет, поэтому
-используется та же идеология Project Silicium / Renegade, но на UMS512-базе.
+используется идеология Renegade / edk2-msm, но на UMS512-базе.
+
+Linux/postmarketOS-порт для SM-X200/SM-X205, pmOS-ядро и исходный boot image взяты из
+порта **librehat**: [librehat/gta8-sm-x200-linux](https://github.com/librehat/gta8-sm-x200-linux)
+и [librehat/linux](https://github.com/librehat/linux).
 
 ## Подтверждённые данные с конкретного экземпляра (SM-X200, R9JT403T5PM)
 
@@ -30,13 +34,13 @@ BootShim, SimpleInit, KernelErrataPatcher). В Mu-Silicium поддержки Un
 
 | Раздел | Устройство | Размер | Примечание |
 |---|---|---|---|
-| `boot` | `/dev/disk/by-partlabel/boot` = `mmcblk0p37` | 64 MiB | сюда шьём UEFI `boot-gta8.img` |
+| `boot` | `/dev/disk/by-partlabel/boot` = `mmcblk0p37` | 64 MiB | UEFI `images/boot-gta8.img`; для UMS-сеанса временно `images/boot-pmos-ums.img` |
 | `recovery` | `mmcblk0p38` | 64 MiB | резерв |
-| `dtbo` | `mmcblk0p39` | 8 MiB | **no-op** (иначе LK выбирает DTBO по board_id 0x1100) |
-| `vbmeta` | `mmcblk0p26` | 1 MiB | **не трогать** (пустой vbmeta = кирпич; уже используется vbmeta-disabled) |
+| `dtbo` | `mmcblk0p39` | 8 MiB | `images/dtbo-noop.img` — **no-op** (иначе LK выбирает DTBO по board_id 0x1100) |
+| `vbmeta` | `mmcblk0p26` | 1 MiB | `images/vbmeta-disabled.img` (AVB flags=2); пустой/нулевой vbmeta = кирпич |
 | `vbmeta_bak` / `vbmeta_system` / `vbmeta_vendor` | p27 / p43 / p44 | 1 / 1 / 1 MiB | не трогать |
-| `super` | `mmcblk0p46` | 6.3 GiB | Android system (не используется pmOS) |
-| `userdata` | `mmcblk0p53` | 109.1 GiB | сейчас здесь pmOS (loop-mounted образ) — место под ESP+Windows надо будет отрезать |
+| `super` | `mmcblk0p46` | 6.3 GiB | Android system (не используется) |
+| `userdata` | `mmcblk0p53` | 109.1 GiB | удалён и размечен под ESP 512 MiB (`S:`), MSR 16 MiB и NTFS Windows (`W:`, ~108 GiB) скриптом `tools/install/repartition-gta8.ps1` |
 
 ### Параметры загрузочного образа Samsung LK (проверено на текущем pmOS boot.img)
 
@@ -75,16 +79,20 @@ UEFI: `FD_BASE = 0xCE000000`, `FD_SIZE = 0x01000000` (16 МиБ; задано в
 ## Сборка (WSL Ubuntu 22.04)
 
 ```bash
-# зависимости (уже установлены): sudo apt install uuid-dev gettext python3-pil python3-git \
+# зависимости: sudo apt install uuid-dev gettext python3-pil python3-git \
 #   clang lld llvm acpica-tools nasm abootimg sshpass libssl-dev e2fsprogs mtools dosfstools \
-#   zstd xz-utils qemu-utils parted gdisk android-sdk-libsparse-utils
-cd /mnt/d/Silicium-x200
+#   zstd xz-utils qemu-utils parted gdisk android-sdk-libsparse-utils device-tree-compiler
+cd /path/to/repo
 ./build.sh --device gta8                      # -> workspace/uefi-gta8-kernel (+ .gz)
-./tools/pack-bootimg-gta8.sh                  # -> boot-gta8.img (64 MiB, AVB hash footer)
+./tools/pack-bootimg-gta8.sh                  # -> images/boot-gta8.img (64 MiB, AVB hash footer)
 ```
-`AVBTOOL=~/tools/avb/avbtool.py` подхватывается автоматически; `SKIP_AVB=1` — без футера (только для отладки).
+`AVBTOOL=~/tools/avb/avbtool.py` (или `tools/avbtool.py`) подхватывается автоматически; `SKIP_AVB=1` — без футера (только для отладки).
 При проблемах со сборкой clang: `./build.sh --device gta8 --fixclang`, отладочный вывод на экран/ UART: `-r DEBUG -u`.
 Ускорить сборку можно, если `workspace` держать на ext4 (сейчас `/mnt/d` — 9p, медленно).
+
+Обслуживающие образы: `tools/make-pmos-ums-gta8.sh` (UMS-образ из pmOS boot image),
+`tools/make-dtbo-noop-gta8.sh` (`dtbo-noop.img`), `tools/make-vbmeta-disabled-gta8.sh`
+(`vbmeta-disabled.img`). Установка Windows: `tools/install/` (см. корневой README).
 
 ## Прошивка и откат
 
@@ -95,14 +103,19 @@ cd /mnt/d/Silicium-x200
   нужен свежий Heimdall (1.4.2, MSYS2 clang64) и драйвер WinUSB на `A03CORE`
   (`VID_04E8&PID_685D`): штатный Samsung `dg_ssudbus` libusb не открывает, поэтому один раз
   заменяем драйвер через Zadig 2.9 (WinUSB), затем
-  `heimdall.exe print-pit --no-reboot`, `heimdall.exe flash --boot boot-gta8.img`
+  `heimdall.exe print-pit --no-reboot`, `heimdall.exe flash --boot images/boot-gta8.img`
   (имя раздела в PIT — строчное `boot`, не `BOOT`). После действия с `--no-reboot`
   следующее действие требует `--resume`, либо переподключить USB.
-  Бэкапы `boot-current.img` и др. дополнительно скопированы в `E:\pmos\gta8-backup\`.
-- **С работающего pmOS по SSH (без перезагрузки в download):**
-  `ssh user@192.168.2.102 'echo 412042 | sudo -S dd if=/dev/zero of=/dev/disk/by-partlabel/boot ...'` — проще залить образ через `scp` в `/tmp` и `sudo dd if=/tmp/boot-gta8.img of=/dev/disk/by-partlabel/boot bs=1M conv=fsync`, затем `sudo reboot`.
-- **Откат:** прошить `~/gta8-backup/boot-current.img` тем же способом (или `boot-file.img`).
-- `dtbo` и `vbmeta` не меняются.
+  Аналогично пишутся `images/dtbo-noop.img` (`--dtbo`) и `images/vbmeta-disabled.img`
+  (`--vbmeta`).
+- **Из TWRP (adb):** залить образ в `/tmp` и сделать
+  `dd if=/tmp/boot-gta8.img of=/dev/block/mmcblk0p37 bs=1M conv=fsync` (boot),
+  `mmcblk0p39` (dtbo), `mmcblk0p26` (vbmeta).
+- **С работающего pmOS по SSH:** залить образ через `scp` в `/tmp` и
+  `sudo dd if=/tmp/boot-gta8.img of=/dev/disk/by-partlabel/boot bs=1M conv=fsync`, затем `sudo reboot`.
+- **Откат:** прошить стоковый `boot` тем же способом.
+- `dtbo` и `vbmeta` заменяются один раз на `images/dtbo-noop.img` и
+  `images/vbmeta-disabled.img`; после этого не трогаются.
 
 ## План работ
 
@@ -115,11 +128,11 @@ cd /mnt/d/Silicium-x200
   - Разметить `userdata`: ESP (FAT32, ~512 MiB) + NTFS под Windows (~64 GiB); установка WinPE/WIM или Dism++ (как в Renegade/edk2_m5a).
   - Драйверы Windows: базовый дисплей (MS Basic Display), eMMC/ACPI/UART — из коробки; тач/зарядка/кнопки — отдельные драйверы (ориентир: проекты `Kyros70/edk2_m5a`, `Seuj09/edk2-sprd`, WOA-Drivers).
 - **M4. Периферия**: тач HX83102E, зарядка BQ25890, USB role switch, RTC/батарея.
-- **M5. Полировка**: логотип/тема Silicium (Logo.bmp), gta8-специфичный DSDT, установщик, документация.
+- **M5. Полировка**: gta8-специфичный DSDT, установщик, документация.
 
 ## Статус
 
-- [x] Клон базы edk2-sprd в `D:\Silicium-x200`, ветка `gta8`
+- [x] Клон базы edk2-sprd, ветка `gta8`
 - [x] `configs/devices/gta8.conf`, `Platform/Samsung/ums512/gta8/gta8.dsc`, `gta8.fdf.inc`
 - [x] `SprdButtonDxe` (Power/Vol+/Vol− по DTS gta8)
 - [x] gta8 `PlatformMemoryMapLib`
@@ -127,7 +140,11 @@ cd /mnt/d/Silicium-x200
 - [x] Зависимости сборки в WSL
 - [x] Упаковщик `tools/pack-bootimg-gta8.sh` + `FdtBlob_compat/gta8.dtb`
 - [x] Бэкап текущих разделов и файлов pmOS
-- [x] Первая сборка (13 мин 26 с, `UMS512_UEFI.fd` 32 МиБ → затем 16 МиБ)
+- [x] Первая сборка (`UMS512_UEFI.fd` 16 МиБ)
 - [x] Прошивка `boot` и проверка на устройстве: UEFI/SimpleInit-интерфейс загружается на экране 1200×1920
-- [ ] Ввод (кнопки/тач) и USB host для установки Windows
-- [ ] Windows on ARM
+- [x] Образы: `images/boot-gta8.img`, `images/boot-pmos-ums.img`, `images/dtbo-noop.img`, `images/vbmeta-disabled.img`
+- [x] Windows 11 ARM64 25H2 установлена и загружается с eMMC; eMMC (`sprdsdhc`), тач (`gta8himax`), батарея (`gta8batt`), CPU DVFS/CPPC (`gta8ppm`) работают
+- [x] Скрипты установки Windows: `tools/install/`
+- [x] Wi‑Fi/UWE5622 bring-up до Stage 9 (`gta8wcn` + `gta8sdio`); полноценный Wi‑Fi-стек (WiFiCx/WDI) не начат, разработка приостановлена
+- [ ] USB host (OTG), Type‑C/PD, подсветка, big-кластер (FAN53555)
+- [ ] Аудио, датчики, камеры, модем, GPU-ускорение

@@ -1,7 +1,7 @@
 # Raw-write gta8 boot partition on the UMS-exported eMMC (disk 4) from Windows.
 # Usage: powershell -File gta8_rawflash.ps1 [-Image <path>] [-DryRun]
 param(
-  [string]$Image = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..\..\..')).Path 'boot-gta8.img'),
+  [string]$Image = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..\..\..')).Path 'images\boot-gta8.img'),
   [string]$ExpectedOld = 'FD042D391C47A87CC9AB220FE2A5E3381452AD3EAC994170B8558324BB2BAC8C',
   [switch]$DryRun
 )

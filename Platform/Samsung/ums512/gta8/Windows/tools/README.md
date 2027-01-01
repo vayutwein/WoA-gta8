@@ -13,9 +13,11 @@ for the author's development setup and expect:
   scripts if your disk number/letters differ);
 - `adb` device serial `R9JT403T5PM` in `gta8_cycle.ps1` (edit for another
   tablet);
-- `out/boot-pmos-ums.img` (a postmarketOS/Linux UMS boot image used only to
-  flash the test UEFI and expose the eMMC) and `out/firmware/wcnmodem.bin`
-  for the Wi‑Fi bring-up driver.
+- `images/boot-pmos-ums.img` (a postmarketOS/Linux UMS boot image used only to
+  flash the test UEFI and expose the eMMC), `images/boot-gta8.img` (UEFI image)
+  and `out/firmware/wcnmodem.bin` for the Wi‑Fi bring-up driver.
+- The install scripts for a fresh Windows setup live in `tools/install/`
+  (repo root, see `tools/install/README.md`).
 
 All logs and temporary files go to `out/` (ignored by git), except
 `ums_params.txt` in this directory (also ignored).
@@ -23,11 +25,11 @@ All logs and temporary files go to `out/` (ignored by git), except
 ## Main loop (`gta8_cycle.ps1`)
 
 Typical sequence: tablet is in **TWRP (adb)** → run the script → it pulls and
-decodes the previous `gta8_diag*.log`, pushes `out/boot-pmos-ums.img` and
+decodes the previous `gta8_diag*.log`, pushes `images/boot-pmos-ums.img` and
 `twrp_flash_ums.sh`, writes partition `boot` (mmcblk0p37), reboots to UMS,
 waits for disk `GTA8EMMC0001`, runs the offline deployment scripts elevated
 (`gta8_ums_wcn_deploy.ps1`, optional `gta8_ums_sdio_deploy.ps1`), flashes
-`boot-gta8.img` back to the boot partition, optionally sets driver parameters
+`images/boot-gta8.img` back to the boot partition, optionally sets driver parameters
 (`-SetParam ConnSsid=...,ConnPass=...,ConnBssid=...`), then tells you to boot
 Windows, test, and return to TWRP (`-WaitLogs` waits for TWRP and pulls logs).
 
@@ -42,8 +44,8 @@ Common switches: `-BuildWcn`, `-BuildSdio`, `-DeploySdio`, `-NoDeploy`,
 | `gta8_ums_offline_driver_sdio.ps1` | DISM-add `gta8sdio` from `gta8sdio/signed`, copy the `.sys` to `System32\drivers`, report hashes. |
 | `gta8_ums_setup.ps1` | Stage agent (`gta8_agent.cmd`, `gta8_mount.ps1`) into the offline Windows image, auto-logon, disable UAC, install Himax touch driver package on ESP. Development convenience only. |
 | `gta8_ums_set_params.ps1` | Write `HKLM\...\Services\gta8wcn\Parameters` values from `ums_params.txt` into the offline SYSTEM hive (`name=0x...` or `name=str:value`; strings are partially masked in the log, but the final `reg query` dump contains them in clear — do not publish `out/`). |
-| `gta8_ums_wcn_deploy.ps1`, `gta8_ums_sdio_deploy.ps1`, `gta8_ums_flash_boot.ps1` | Elevated wrappers: offline driver install + rawflash of `boot-gta8.img`, with `UMS_*_DEPLOY_DONE` markers. |
-| `gta8_rawflash.ps1` | Safely write `boot-gta8.img` to the raw GPT `boot` partition of disk 4 (checks old/new SHA‑256, locks/dismounts volumes, reads back and verifies). `-DryRun`, `-ExpectedOld ''` override. |
+| `gta8_ums_wcn_deploy.ps1`, `gta8_ums_sdio_deploy.ps1`, `gta8_ums_flash_boot.ps1` | Elevated wrappers: offline driver install + rawflash of `images/boot-gta8.img`, with `UMS_*_DEPLOY_DONE` markers. |
+| `gta8_rawflash.ps1` | Safely write `images/boot-gta8.img` to the raw GPT `boot` partition of disk 4 (checks old/new SHA‑256, locks/dismounts volumes, reads back and verifies). `-DryRun`, `-ExpectedOld ''` override. |
 
 ## Device-side / diagnostics
 

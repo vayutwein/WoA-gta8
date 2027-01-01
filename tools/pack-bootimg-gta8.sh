@@ -1,5 +1,5 @@
 #!/bin/bash
-# pack-bootimg-gta8.sh - pack Project Silicium UEFI (BootShim + FD) into a
+# pack-bootimg-gta8.sh - pack the gta8 UEFI (BootShim + FD) into a
 # Samsung Galaxy Tab A8 10.5 (SM-X200 / gta8) boot.img.
 #
 # Layout matches what Samsung LK on gta8 expects (see pmOS deviceinfo):
@@ -13,7 +13,7 @@
 # Usage: tools/pack-bootimg-gta8.sh [KERNEL] [DTB] [OUTPUT]
 #   KERNEL default: workspace/uefi-gta8-kernel
 #   DTB    default: Platform/Samsung/ums512/FdtBlob_compat/gta8.dtb
-#   OUTPUT default: boot-gta8.img
+#   OUTPUT default: images/boot-gta8.img
 #
 # Environment:
 #   AVBTOOL  path to avbtool.py (default: search tools/, ~/tools/avb/)
@@ -25,7 +25,7 @@ cd "$ROOTDIR"
 
 KERNEL="${1:-$ROOTDIR/workspace/uefi-gta8-kernel}"
 DTB="${2:-$ROOTDIR/Platform/Samsung/ums512/FdtBlob_compat/gta8.dtb}"
-OUTPUT="${3:-$ROOTDIR/boot-gta8.img}"
+OUTPUT="${3:-$ROOTDIR/images/boot-gta8.img}"
 PARTITION_SIZE=67108864   # 64 MiB, /dev/disk/by-partlabel/boot
 
 [ -f "$KERNEL" ] || { echo "kernel not found: $KERNEL" >&2; exit 1; }
@@ -71,6 +71,7 @@ if [ "${SKIP_AVB:-0}" != "1" ]; then
 		--algorithm NONE
 fi
 
+mkdir -p "$(dirname "$OUTPUT")"
 mv "$WORK/boot.img" "$OUTPUT"
 ls -l "$OUTPUT"
 echo "OK: $OUTPUT"

@@ -1,18 +1,41 @@
-# Project Silicium — Windows on ARM для Samsung Galaxy Tab A8 10.5 (SM-X200 / gta8)
+# Windows on ARM для Samsung Galaxy Tab A8 10.5 (SM-X200 / gta8)
 
 Форк [hxzbaka/edk2-sprd](https://github.com/hxzbaka/edk2-sprd) (ветка `gta8`) с портом
 UEFI (EDK2) для планшета **Samsung Galaxy Tab A8 10.5 (2021), SM-X200** на
 **Unisoc UMS512 / Tiger T618** и набором драйверов **Windows 11 ARM64** для голого железа.
 
-Цель проекта — загрузить Windows 11 ARM64 на планшет без Android. В репозитории лежат:
-UEFI-порт, драйверы Windows (исходники, скрипты сборки/подписи/установки), скрипты
-отладочного цикла и документация. Wi‑Fi-разработка приостановлена (см. ниже).
+Цель — загрузить Windows 11 ARM64 на планшет без Android. В репозитории лежат:
+UEFI-порт, исходники и скрипты сборки/подписи драйверов Windows, готовые
+загрузочные образы (`images/`), скрипты установки Windows и обслуживания
+устройства, а также документация. Wi‑Fi-разработка приостановлена (см. ниже).
+
+Отдельная благодарность **librehat** за порт Linux/postmarketOS для SM-X200/SM-X205:
+[librehat/gta8-sm-x200-linux](https://github.com/librehat/gta8-sm-x200-linux) и ядро
+[librehat/linux](https://github.com/librehat/linux). Из этого порта взяты pmOS-ядро и
+исходный загрузочный образ, на базе которого собран UMS-образ, а также DTBO no-op и
+аппаратная документация.
+
+## Образы
+
+| Файл | Размер | SHA‑256 | Назначение |
+|---|---|---|---|
+| [`images/boot-gta8.img`](images/boot-gta8.img) | 64 МиБ | `CD7A7E4DFB21B6A9427896D0573B3D982C53BC43FC7E6D1059F9A34E9ACE9506` | UEFI EDK2 (BootShim + FD) для раздела `boot` / `mmcblk0p37` |
+| [`images/boot-pmos-ums.img`](images/boot-pmos-ums.img) | 64 МиБ | `FD042D391C47A87CC9AB220FE2A5E3381452AD3EAC994170B8558324BB2BAC8C` | Linux/pmOS UMS-образ: экспортирует eMMC как USB Mass Storage `GTA8EMMC0001`; нужен для разметки, установки Windows, офлайн-драйверов и логов |
+| [`images/dtbo-noop.img`](images/dtbo-noop.img) | 8 МиБ | `A588F14A22AD44928EE733E715AFD5AAD973A72CF966CA4871BE5C1CCD31CBCF` | Пустой DTBO overlay (`board_id 0x1100`) для `dtbo` / `mmcblk0p39`; без него LK подмешивает стоковый Android overlay и портит DT |
+| [`images/vbmeta-disabled.img`](images/vbmeta-disabled.img) | 4 КиБ | `E9F0F23CF362FD9ED921EF7DA04716E987370949CEF7480D26AFC60FD761BF5B` | `vbmeta` с флагом отключения верификации (AVB flags=2) для `vbmeta` / `mmcblk0p26` |
+
+`boot-pmos-ums.img` — служебный образ, а не полноценная Linux-система для
+повседневной работы: он загружает initramfs pmOS с хуком `10-ums.sh`, который
+отдаёт `/dev/mmcblk0` по USB и не монтирует rootfs. Исходный pmOS boot image взят
+из порта librehat; скрипт пересборки — `tools/make-pmos-ums-gta8.sh`.
+
+Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin` в репозиторий не входят.
 
 ## Что работает
 
 | Компонент | Статус |
 |---|---|
-| UEFI EDK2 (`boot-gta8.img`, 64 МиБ, раздел `boot` / `mmcblk0p37`) | Загружается, меню SimpleInit, дисплей 1200×1920, аппаратные кнопки |
+| UEFI EDK2 (`images/boot-gta8.img`, 64 МиБ, раздел `boot` / `mmcblk0p37`) | Загружается, меню SimpleInit, дисплей 1200×1920, аппаратные кнопки |
 | Windows 11 ARM64 25H2 | Установлена и загружается с eMMC (4 ГиБ RAM) |
 | eMMC / накопитель — [`sprdsdhc`](Platform/Samsung/ums512/gta8/Windows/sprdsdhc/README.md) | Storport-минипорт SDHCI-R11, загрузочный диск Windows |
 | Тачскрин Himax HX83102E — [`gta8himax`](Platform/Samsung/ums512/gta8/Windows/gta8himax/README.md) | VHF HID multi-touch, 10 пальцев, r5 |
@@ -20,7 +43,7 @@ UEFI-порт, драйверы Windows (исходники, скрипты сб
 | CPU DVFS / CPPC до 2002 МГц — [`gta8ppm`](Platform/Samsung/ums512/gta8/Windows/gta8ppm/README.md) | Аппаратный DVFS (2×A75 + 6×A55) + счётчики CPPC, r3 |
 | SDIO1 хост — [`gta8sdio`](Platform/Samsung/ums512/gta8/Windows/gta8sdio/README.md) | SDHost-минипорт, High Speed 50 МГц, ACPI `GTA8002` |
 | UWE5622 bring-up — [`gta8wcn`](Platform/Samsung/ums512/gta8/Windows/gta8wcn/README.md) | Достигнута **Stage 9**: загрузка прошивки, синхронизация CP, `OPEN`, host-side WPA2‑PSK 4-way handshake, ARP-ответ шлюза. Это диагностический драйвер, **не** сетевой адаптер |
-| Цикл разработки | TWRP → UMS (pmOS boot) → offline DISM/rawflash (`tools/`) → Windows → логи через TWRP (см. [`tools/README.md`](Platform/Samsung/ums512/gta8/Windows/tools/README.md)) |
+| Цикл разработки | TWRP → UMS (`images/boot-pmos-ums.img`) → offline DISM/rawflash (`tools/`) → Windows → логи через TWRP (см. [`tools/README.md`](Platform/Samsung/ums512/gta8/Windows/tools/README.md)) |
 
 ## Что не работает / не реализовано
 
@@ -47,6 +70,7 @@ UEFI-порт, драйверы Windows (исходники, скрипты сб
 ## Структура репозитория
 
 ```
+images/                                готовые образы: UEFI, UMS, dtbo-noop, vbmeta-disabled
 Platform/Samsung/ums512/gta8/          UEFI-порт платы (DSC/FDF, DXE-драйверы, Firmware)
   Windows/
     sprdsdhc/                          eMMC Storport miniport
@@ -59,7 +83,11 @@ Platform/Samsung/ums512/gta8/          UEFI-порт платы (DSC/FDF, DXE-д
 Silicon/Spreadtrum/ums512/AcpiTables/DSDT/
                                        ACPI-таблицы; sdio.asl: WIFI = GTA8002 (_UID 2)
 configs/devices/gta8.conf              конфиг сборки
-tools/pack-bootimg-gta8.sh             упаковка boot-gta8.img (Android boot + AVB hash footer)
+tools/pack-bootimg-gta8.sh             упаковка UEFI boot-образа (Android boot + AVB hash footer)
+tools/make-pmos-ums-gta8.sh            пересборка UMS-образа из pmOS boot image
+tools/make-dtbo-noop-gta8.sh           сборка dtbo-noop.img (dtbo-noop.dts + AVB)
+tools/make-vbmeta-disabled-gta8.sh     сборка vbmeta-disabled.img
+tools/install/                         разметка eMMC, применение ISO Windows, offline-настройка, BCD
 docs/PORTING-gta8.md                   аппаратные заметки и план портирования (рус.)
 out/                                   артефакты сборки, логи, прошивки — в git не входит
 ```
@@ -75,13 +103,15 @@ zstd xz-utils qemu-utils parted gdisk` и подмодули (EDK2, edk2-platfor
 SimpleInit, freetype и др.).
 
 ```bash
-cd /mnt/d/Silicium-x200
+cd /path/to/repo
 ./build.sh --device gta8              # -> workspace/uefi-gta8-kernel (+ .gz)
-./tools/pack-bootimg-gta8.sh          # -> boot-gta8.img (64 MiB, AVB hash footer)
+./tools/pack-bootimg-gta8.sh          # -> images/boot-gta8.img (64 MiB, AVB hash footer)
 ```
 
 Подробнее: [`docs/PORTING-gta8.md`](docs/PORTING-gta8.md). При проблемах с clang:
-`--fixclang`; отладочный вывод на экран/UART: `-r DEBUG -u`.
+`--fixclang`; отладочный вывод на экран/UART: `-r DEBUG -u`. Для упаковки нужен
+`avbtool.py`: положите его в `tools/avbtool.py` или укажите
+`AVBTOOL=/path/to/avbtool.py` (можно взять из AOSP `external/avb`).
 
 ## Сборка и подпись драйверов Windows
 
@@ -89,7 +119,8 @@ cd /mnt/d/Silicium-x200
 — KMDF 1.15), `clang-15` с `--driver-mode=cl --target=aarch64-pc-windows-msvc`
 и `lld-link-15` (WSL). Путь к WDK передаётся переменной `WDK` (в скриптах есть
 значение по умолчанию). Подпись — самоподписанным сертификатом
-`CN=GTA8 WoA Test` через `Inf2Cat` + `signtool`.
+`CN=GTA8 WoA Test` через `Inf2Cat` + `signtool` (в `sign.ps1` путь к WDK задаётся
+параметром `-Wdk`).
 
 ```sh
 cd Platform/Samsung/ums512/gta8/Windows/<driver>
@@ -110,36 +141,154 @@ powershell -ExecutionPolicy Bypass -File sign.ps1
 
 ## Установка
 
-Windows-образ должен иметь включённую проверку тестовых подписей
-(`bcdedit /set testsigning on`, `nointegritychecks on`), сертификат
-`CN=GTA8 WoA Test` в хранилищах `Root`, `TrustedPublisher` и `AuthRoot`, а часы
-системы — установленными на дату после начала действия сертификата (отладочный
-агент выставляет 2027‑01‑01).
+Полная установка с нуля выполняется из UMS-сеанса (`images/boot-pmos-ums.img`):
+планшет виден на ПК как USB-диск `GTA8EMMC0001`. Скрипты установки лежат в
+[`tools/install/`](tools/install/README.md) и запускаются из PowerShell от
+администратора. Windows-образ должен иметь включённую проверку тестовых подписей
+(`testsigning on`, `nointegritychecks on`) и сертификат `CN=GTA8 WoA Test` в
+хранилищах `Root`, `TrustedPublisher` и `AuthRoot` — это делает
+`winprep-2-configure.ps1` / `winprep-3-boot.ps1`.
 
-1. **UEFI**: записать `boot-gta8.img` в раздел `boot` (`mmcblk0p37`) — Heimdall
-   из Download mode или `dd` из TWRP/root. Оригинальный `boot` сохранить в бэкап.
-2. **Драйверы** устанавливаются офлайн через DISM с размонтированного NTFS-раздела
-   (`W:`), пока планшет загружен в Linux UMS-образ (`GTA8EMMC0001`):
+Что понадобится:
 
-   ```powershell
-   dism.exe /Image:W:\ /Add-Driver /Driver:.\signed\<driver>.inf /ForceUnsigned
+- разблокированный загрузчик и доступ к разделам (Heimdall из Download mode или
+  TWRP с adb);
+- Windows 11 ARM64 ISO (например, 25H2 en-US) — в репозиторий не входит;
+- собранные и подписанные драйверы в `signed/` (минимум `sprdsdhc`);
+- `avbtool.py` — только если пересобираете образы;
+- по желанию `out/firmware/wcnmodem.bin` (~10 МБ, проприетарная прошивка
+  Samsung/UWE5622 из стоковой прошивки планшета) — только для bring-up `gta8wcn`.
+
+Порядок:
+
+1. **Бэкап стока.** Сохраните оригинальные `boot` (`mmcblk0p37`), `dtbo`
+   (`mmcblk0p39`) и `vbmeta` (`mmcblk0p26`), например через TWRP:
+   `adb shell 'dd if=/dev/block/mmcblk0p37 of=/tmp/boot-stock.img'` + `adb pull`.
+
+2. **Подготовка разделов загрузки.** Запишите `dtbo-noop.img` в `dtbo`
+   (`mmcblk0p39`), `vbmeta-disabled.img` в `vbmeta` (`mmcblk0p26`) и образ
+   текущего режима в `boot` (`mmcblk0p37`). Для установки Windows в `boot`
+   временно пишется `images/boot-pmos-ums.img`; после установки туда
+   возвращается `images/boot-gta8.img`.
+
+   Из Download mode (Heimdall; после `--no-reboot` следующая команда требует
+   `--resume` либо переподключения USB):
+
+   ```
+   heimdall print-pit --no-reboot
+   heimdall flash --dtbo        images/dtbo-noop.img
+   heimdall flash --vbmeta      images/vbmeta-disabled.img
+   heimdall flash --boot        images/boot-pmos-ums.img
    ```
 
-   Автоматизированный цикл (TWRP → UMS → DISM + rawflash образа UEFI → Windows)
-   описан в [`Platform/Samsung/ums512/gta8/Windows/tools/README.md`](Platform/Samsung/ums512/gta8/Windows/tools/README.md)
-   (`gta8_cycle.ps1` и скрипты `gta8_ums_*.ps1`).
-3. **Прошивка Wi‑Fi/UWE5622**: файл `wcnmodem.bin` (~10 МБ, проприетарная
-   прошивка Samsung/UWE5622) в репозиторий **не входит**. Его нужно извлечь из
-   стоковой прошивки планшета, положить в `out/firmware/wcnmodem.bin`;
-   скрипт `gta8_ums_offline_driver_wcn.ps1` копирует его в
-   `C:\Windows\System32\drivers\gcn\wcnmodem.bin` на планшете.
-4. **Диагностика**: `gta8_diag.ps1` + `gta8_run.cmd` на ESP выполняются при
-   загрузке Windows и пишут `C:\esp\logs\gta8_diag.log`; после возврата в TWRP
-   `gta8_cycle.ps1` забирает лог и запускает `decode_sdio_log.py`.
+   Из TWRP с adb (альтернатива):
 
-> Скрипты `gta8_ums_setup.ps1` / `gta8_agent.cmd` отключают UAC, включают
-> авто-логин с пустым паролем и меняют раздел `boot` — используйте их только на
-> выделенном тестовом устройстве.
+   ```
+   adb push images/dtbo-noop.img /tmp/
+   adb push images/vbmeta-disabled.img /tmp/
+   adb push images/boot-pmos-ums.img /tmp/
+   adb shell 'dd if=/tmp/dtbo-noop.img of=/dev/block/mmcblk0p39 bs=1M && \
+              dd if=/tmp/vbmeta-disabled.img of=/dev/block/mmcblk0p26 bs=1M && \
+              dd if=/tmp/boot-pmos-ums.img of=/dev/block/mmcblk0p37 bs=1M && sync'
+   ```
+
+   **Не заливайте пустой/нулевой vbmeta** — это кирпич. Если `dtbo`/`vbmeta`
+   уже были заменены ранее, повторять их не нужно.
+
+3. **UMS-сеанс.** Перезагрузите планшет в загрузочный образ из `boot`
+   (`boot-pmos-ums.img`). На ПК появится USB-диск `GTA8EMMC0001`. Если диск не
+   появился — переподключите USB‑C. Все команды ниже — в этом сеансе.
+
+4. **Разметка eMMC** (удаляет `userdata` p53, остальные разделы не трогает):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools/install/repartition-gta8.ps1
+   ```
+
+   Создаются ESP 512 МиБ (`S:`, FAT32, метка `SYSTEM`), MSR 16 МиБ и NTFS `W:`
+   (`Windows`). Бэкап GPT пишется в `out/gta8-gpt-backup.bin`, списки разделов —
+   в `out/gta8-partitions-*.txt`.
+
+5. **Применение Windows ISO** (индекс Windows 11 Pro выбирается по имени; можно
+   задать `-Index`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools/install/winprep-1-apply.ps1 `
+       -Iso E:\ISO\win11-arm64-25h2-en-us.iso
+   ```
+
+   Для чистой переустановки поверх уже размеченного диска используйте `-Format`
+   (форматирует `S:` и `W:` на диске `GTA8EMMC0001`). Если при первой загрузке
+   Windows появляется ошибка «The computer restarted unexpectedly...», начните
+   установку заново с `-Format`.
+
+6. **Offline-настройка:** DISM-инъекция подписанных драйверов
+   (`sprdsdhc`, `gta8himax`, `gta8batt`, `gta8sdio`, `gta8wcn` — если есть в
+   `signed/`), установка сервиса `gta8ppm`, тестовый сертификат, правки
+   реестра и `unattend.xml` (локальный админ `gta8` с пустым паролем и
+   авто-логином):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools/install/winprep-2-configure.ps1
+   ```
+
+7. **Загрузочные файлы ESP и BCD:** `bcdboot`, замена загрузчиков на ARM64
+   (`bootmgfw.efi`, `bootmgr.efi`), `bootaa64.efi`/`bootx64.efi`, BCD с
+   `numproc 1`, `testsigning on`, `nointegritychecks on`,
+   `bootstatuspolicy IgnoreAllFailures`, `sos on`, `bootlog on`:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools/install/winprep-3-boot.ps1
+   ```
+
+8. **Возврат UEFI в `boot`:** запишите `images/boot-gta8.img` в `mmcblk0p37`
+   (rawflash из UMS-сеанса или `dd` из TWRP):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File `
+       Platform\Samsung\ums512\gta8\Windows\tools\gta8_rawflash.ps1
+   ```
+
+   По умолчанию rawflash проверяет, что в `boot` сейчас лежит
+   `images/boot-pmos-ums.img` (SHA‑256 `FD042D39…BB2BAC8C`). Если UMS-образ
+   пересобран и его хэш отличается, передайте `-ExpectedOld ''`. После записи
+   перезагрузите планшет в Windows.
+
+9. **Дополнительные драйверы после установки** ставятся офлайн из UMS-сеанса
+   через DISM (или скриптами цикла `tools/`):
+   `dism.exe /Image:W:\ /Add-Driver /Driver:<путь>\signed\<driver>.inf /ForceUnsigned`.
+   Драйвер `gta8ppm` — это kernel-сервис без INF (копируется в
+   `System32\drivers` и регистрируется в offline `SYSTEM` hive).
+
+10. **Диагностика:** `gta8_diag.ps1` + `gta8_run.cmd` на ESP выполняются при
+    загрузке Windows и пишут `C:\esp\logs\gta8_diag.log`; после возврата в TWRP
+    `gta8_cycle.ps1` забирает лог и запускает `decode_sdio_log.py`. Подробнее:
+    [`tools/README.md`](Platform/Samsung/ums512/gta8/Windows/tools/README.md).
+
+> Скрипты `winprep-2-configure.ps1` (авто-логин с пустым паролем) и
+> `gta8_ums_setup.ps1` (отключает UAC, меняет раздел `boot`) используйте только
+> на выделенном тестовом устройстве.
+
+## Пересборка обслуживающих образов
+
+Все скрипты ищут `avbtool.py` в `tools/avbtool.py` или `~/tools/avb/avbtool.py`;
+путь можно задать переменной `AVBTOOL`. Для WSL/Linux нужны `python3`, `zstd`,
+`cpio`, `dtc`.
+
+```bash
+# UMS-образ: нужен исходный pmOS boot image (из порта librehat или бэкап)
+./tools/make-pmos-ums-gta8.sh ~/gta8-backup/boot-current.img images/boot-pmos-ums.img
+
+# dtbo-noop.img (dtc + DT table + AVB hash footer, 8 MiB)
+./tools/make-dtbo-noop-gta8.sh
+
+# vbmeta-disabled.img (avbtool make_vbmeta_image --flags 2, 4 KiB)
+./tools/make-vbmeta-disabled-gta8.sh
+```
+
+Исходный pmOS boot image можно получить из сборки/установки
+[librehat/gta8-sm-x200-linux](https://github.com/librehat/gta8-sm-x200-linux) либо
+из бэкапа раздела `boot` до замены.
 
 ## Wi‑Fi / UWE5622: текущее состояние
 
@@ -151,13 +300,23 @@ PTK/GTK), отправить ARP и принять ответ от шлюза (�
 Следующий шаг для полноценного Wi‑Fi — минимальный **WiFiCx/WDI**-минипорт поверх
 этого транспорта (не начат). Технические детали (SDHCI/квирки, MEM_PD save/restore,
 команды/каналы, WPA2) сохранены в исходниках `gta8sdio`/`gta8wcn` и README.
+Файл прошивки `wcnmodem.bin` (~10 МБ) в репозиторий не входит; положите его в
+`out/firmware/wcnmodem.bin`, тогда `winprep-2-configure.ps1` или
+`gta8_ums_offline_driver_wcn.ps1` скопируют его в
+`C:\Windows\System32\drivers\gcn\wcnmodem.bin` на планшете.
 
 ## Лицензии и благодарности
 
-База — [hxzbaka/edk2-sprd](https://github.com/hxzbaka/edk2-sprd), которая в свою
-очередь основана на [edk2-msm](https://github.com/edk2-porting/edk2-msm) (Renegade
-Project), [SimpleInit](https://github.com/BigfootACA/simple-init) и других
-проектах; см. исходный README edk2-sprd и заголовки файлов. Код `GPLDrivers` и
-драйверы с `SPDX-License-Identifier: GPL-2.0-only` распространяются под GPLv2;
-остальной код — под лицензиями из заголовков файлов (`gta8sdio` основан на
-Microsoft SDHC sample).
+- **librehat** — [gta8-sm-x200-linux](https://github.com/librehat/gta8-sm-x200-linux)
+  (Nura Edge / postmarketOS для SM-X200/SM-X205) и ядро
+  [librehat/linux](https://github.com/librehat/linux): pmOS/Linux-ядро и исходный
+  boot image, ставший базой для `boot-pmos-ums.img`, DTBO no-op (`dtbo-noop.dts`),
+  аппаратная документация.
+- [hxzbaka/edk2-sprd](https://github.com/hxzbaka/edk2-sprd) — база UEFI-порта,
+  она в свою очередь основана на [edk2-msm](https://github.com/edk2-porting/edk2-msm)
+  (Renegade Project) и [SimpleInit](https://github.com/BigfootACA/simple-init);
+  см. исходный README edk2-sprd и заголовки файлов.
+- AOSP `avbtool` / `mkbootimg` (Apache‑2.0) — упаковка и AVB-футеры образов.
+- Код `GPLDrivers` и драйверы с `SPDX-License-Identifier: GPL-2.0-only`
+  распространяются под GPLv2; остальной код — под лицензиями из заголовков файлов
+  (`gta8sdio` основан на Microsoft SDHC sample).
