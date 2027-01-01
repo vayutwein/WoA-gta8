@@ -26,7 +26,10 @@ Device (SDIO)
 
 Device (WIFI)
 {
-    Name (_HID, "SPRD0002")
+    // Unique HID for the SDIO1 Wi-Fi slot (UWE5622): keeps it distinct
+    // from the microSD slot (SDIO, SPRD0002 UID 1) so Windows can bind
+    // gta8sdio.sys to the 0x71200000 controller only.
+    Name (_HID, "GTA8002")
     Name (_UID, 0x02)
     Name (_CCA, One)
     Method (_STA, 0, NotSerialized)

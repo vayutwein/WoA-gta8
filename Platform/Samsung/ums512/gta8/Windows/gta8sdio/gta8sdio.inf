@@ -1,0 +1,84 @@
+;
+; gta8sdio.inf - Unisoc UMS512 SDHCI-R11 SDIO1 SDHost miniport (UWE5622 Wi-Fi)
+; Target: Samsung Galaxy Tab A8 10.5 (gta8 / SM-X200 / ACPI\GTA8002)
+;
+; SDIO1 @ 0x71200000 (ACPI device WIFI, _HID GTA8002, _UID 2, IRQ 0x34).
+; The microSD slot (SDIO, SPRD0002 UID 1, 0x71100000) is intentionally not
+; matched here.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = SDHost
+ClassGuid   = {a0a588a4-c46f-4b37-b7ea-c82fe89870c6}
+Provider    = %ProviderName%
+DriverVer   = 01/01/2027,1.0.0.1
+CatalogFile = gta8sdio.cat
+PnpLockdown = 1
+
+[ClassInstall32]
+AddReg = ClassInstall_AddReg
+
+[ClassInstall_AddReg]
+HKR,,,,"@%%SystemRoot%%\System32\SysClass.Dll,-3012"
+HKR,,IconPath,%REG_MULTI_SZ%,"%%SystemRoot%%\System32\setupapi.dll,-39"
+HKR,,BootCritical,,1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+gta8sdio.sys = 1
+
+[Manufacturer]
+%ProviderName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = Gta8Sdio_Inst, ACPI\GTA8002
+
+[Gta8Sdio_Inst.NT]
+CopyFiles = Gta8Sdio_CopyFiles
+AddReg    = Gta8SdioReg
+
+[Gta8Sdio_CopyFiles]
+gta8sdio.sys
+
+[Gta8SdioReg]
+HKR,,Driver,,"gta8sdio.sys"
+
+[Gta8Sdio_Inst.NT.Services]
+AddService = gta8sdio, 0x00000002, Gta8Sdio_Service_Inst
+
+[Gta8Sdio_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START (loaded via BootFlags / System Bus Extender)
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\gta8sdio.sys
+LoadOrderGroup = System Bus Extender
+BootFlags      = 0x00000008
+AddReg         = Gta8Sdio_ServiceReg
+
+[Gta8Sdio_ServiceReg]
+HKR,Parameters,SdCmdFlags,1,    05,01, 06,01, 08,11, 09,19, 0A,19, 0D,11, \
+                                10,01, 11,01, 12,01, 17,01, 18,05, 19,05, \
+                                1A,01, 1B,01, 1C,01, \
+                                20,05, 21,05, 26,05, \
+                                2A,01, \
+                                34,02, 35,02, \
+                                37,01, 38,01, \
+                                22,01, 23,05, 24,01, 25,01
+
+HKR,Parameters,SdAppCmdFlags,1, 06,01, 0D,01, 16,01, 17,01, 33,01, \
+                                12,01, 19,01, 1A,01, 26,01, 2B,01, \
+                                2C,01, 2D,01, 2E,01, 2F,01, 30,01, 31,01
+
+[Strings]
+ProviderName = "GTA8 WoA"
+DiskName     = "Unisoc UMS512 SDIO Host Miniport Disk"
+DeviceDesc   = "Unisoc UMS512 SDHCI-R11 SDIO1 Host Controller (Wi-Fi)"
+ServiceDesc  = "Unisoc UMS512 SDIO1 SDHost Miniport"
+REG_MULTI_SZ = 0x00010000

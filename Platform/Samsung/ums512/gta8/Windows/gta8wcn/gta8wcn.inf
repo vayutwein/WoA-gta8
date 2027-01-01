@@ -1,0 +1,96 @@
+;
+; gta8wcn.inf - Unisoc UWE5622 (SC2355 Marlin3-Lite) SDIO bring-up driver
+; for GTA8 (SM-X200, UMS512/T618). Function driver on the SDIO card PDO
+; SD\VID_0000&PID_0000 enumerated by sdbus.sys under the gta8sdio SDIO1
+; miniport. A WDM lower filter (gta8wcnflt) sits between the FDO and the
+; sdport PDO (see gta8wcnflt.c).
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = gta8wcn.cat
+DriverVer   = 01/01/2027,1.0.0.17
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+gta8wcn.sys    = 1
+gta8wcnflt.sys = 1
+
+[Manufacturer]
+%ProviderName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = Gta8Wcn_Inst, SD\VID_0000&PID_0000
+%DeviceDesc% = Gta8Wcn_Inst, SD\VID_0000&PID_0000&FN_0
+%DeviceDesc% = Gta8Wcn_Inst, SD\VID_0000&PID_0000&FN_1
+
+[Gta8Wcn_Inst.NT]
+CopyFiles = Gta8Wcn_CopyFiles
+
+[Gta8Wcn_CopyFiles]
+gta8wcn.sys
+gta8wcnflt.sys
+
+[Gta8Wcn_Inst.NT.HW]
+AddReg = Gta8Wcn_HwAddReg
+
+[Gta8Wcn_HwAddReg]
+HKR,,"LowerFilters",0x00010000,"gta8wcnflt"
+HKR,,"Stage",0x00010003,9
+HKR,,"BlockSize",0x00010003,840
+HKR,,"ClockKhz",0x00010003,0
+HKR,,"SdioConfig",0x00010003,526353
+HKR,,"FwLimit",0x00010003,947120
+HKR,,"Verify",0x00010003,1
+HKR,,"FirmwareDir",0x00000002,"\SystemRoot\System32\drivers\gcn"
+
+[Gta8Wcn_Inst.NT.Services]
+AddService = gta8wcn,0x00000002,Gta8Wcn_Service_Inst
+AddService = gta8wcnflt,,Gta8WcnFlt_Service_Inst
+
+[Gta8Wcn_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\gta8wcn.sys
+AddReg         = Gta8Wcn_ServiceReg
+
+[Gta8Wcn_ServiceReg]
+; Overrides read first by the driver (Services\gta8wcn\Parameters).
+; 0x00010001 = REG_DWORD, overwritten on every driver update.
+HKR,Parameters,Stage,0x00010001,9
+HKR,Parameters,BlockSize,0x00010001,840
+HKR,Parameters,ClockKhz,0x00010001,0
+HKR,Parameters,SdioConfig,0x00010001,526353
+HKR,Parameters,FwLimit,0x00010001,947120
+HKR,Parameters,Verify,0x00010001,1
+
+[Gta8WcnFlt_Service_Inst]
+DisplayName    = %FilterDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\gta8wcnflt.sys
+
+[Gta8Wcn_Inst.NT.Wdf]
+KmdfService = gta8wcn, Gta8Wcn_wdfsect
+
+[Gta8Wcn_wdfsect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "Project Silicium"
+DiskName     = "GTA8 UWE5622 SDIO Bring-up Driver Disk"
+DeviceDesc   = "GTA8 UWE5622 SDIO Function (bring-up)"
+ServiceDesc  = "GTA8 UWE5622 SDIO bring-up driver"
+FilterDesc   = "GTA8 UWE5622 SDIO function filter (sdport interface fix)"
