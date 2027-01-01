@@ -8,7 +8,7 @@
 #   ramdisk_offset 0x05400000
 #   tags_offset    0x00000100
 #   dtb_offset     0x01f00000
-#   partition_size 64 MiB with AVB hash footer (algorithm NONE, vbmeta disabled)
+#   partition_size 64 MiB with AVB hash footer (algorithm NONE)
 #
 # Usage: tools/pack-bootimg-gta8.sh [KERNEL] [DTB] [OUTPUT]
 #   KERNEL default: workspace/uefi-gta8-kernel

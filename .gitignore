@@ -2,7 +2,6 @@ boot-*.img
 uefi-*.img
 !images/boot-*.img
 !images/dtbo-noop.img
-!images/vbmeta-disabled.img
 uefi-installer-*.zip
 uefi-*.img-dtb
 uefi-*.img.gz

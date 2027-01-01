@@ -35,9 +35,9 @@ Linux/postmarketOS-порт для SM-X200/SM-X205, pmOS-ядро и исход�
 | Раздел | Устройство | Размер | Примечание |
 |---|---|---|---|
 | `boot` | `/dev/disk/by-partlabel/boot` = `mmcblk0p37` | 64 MiB | UEFI `images/boot-gta8.img`; для UMS-сеанса временно `images/boot-pmos-ums.img` |
-| `recovery` | `mmcblk0p38` | 64 MiB | резерв |
+| `recovery` | `mmcblk0p38` | 64 MiB | **TWRP обязателен** — без него бутлуп |
 | `dtbo` | `mmcblk0p39` | 8 MiB | `images/dtbo-noop.img` — **no-op** (иначе LK выбирает DTBO по board_id 0x1100) |
-| `vbmeta` | `mmcblk0p26` | 1 MiB | `images/vbmeta-disabled.img` (AVB flags=2); пустой/нулевой vbmeta = кирпич |
+| `vbmeta` | `mmcblk0p26` | 1 MiB | не трогать (стоковый); самодельный `vbmeta-disabled` и пустой vbmeta приводят к бутлупу |
 | `vbmeta_bak` / `vbmeta_system` / `vbmeta_vendor` | p27 / p43 / p44 | 1 / 1 / 1 MiB | не трогать |
 | `super` | `mmcblk0p46` | 6.3 GiB | Android system (не используется) |
 | `userdata` | `mmcblk0p53` | 109.1 GiB | удалён и размечен под ESP 512 MiB (`S:`), MSR 16 MiB и NTFS Windows (`W:`, ~108 GiB) скриптом `tools/install/repartition-gta8.ps1` |
@@ -91,8 +91,11 @@ cd /path/to/repo
 Ускорить сборку можно, если `workspace` держать на ext4 (сейчас `/mnt/d` — 9p, медленно).
 
 Обслуживающие образы: `tools/make-pmos-ums-gta8.sh` (UMS-образ из pmOS boot image),
-`tools/make-dtbo-noop-gta8.sh` (`dtbo-noop.img`), `tools/make-vbmeta-disabled-gta8.sh`
-(`vbmeta-disabled.img`). Установка Windows: `tools/install/` (см. корневой README).
+`tools/make-dtbo-noop-gta8.sh` (`dtbo-noop.img`). Установка Windows: `tools/install/`
+(см. корневой README).
+
+> **TWRP обязателен.** Без установленного TWRP в разделе `recovery` планшет уходит
+> в бутлуп. Раздел `vbmeta` не трогайте.
 
 ## Прошивка и откат
 
@@ -106,16 +109,16 @@ cd /path/to/repo
   `heimdall.exe print-pit --no-reboot`, `heimdall.exe flash --boot images/boot-gta8.img`
   (имя раздела в PIT — строчное `boot`, не `BOOT`). После действия с `--no-reboot`
   следующее действие требует `--resume`, либо переподключить USB.
-  Аналогично пишутся `images/dtbo-noop.img` (`--dtbo`) и `images/vbmeta-disabled.img`
-  (`--vbmeta`).
+  Аналогично пишется `images/dtbo-noop.img` (`--dtbo`). Раздел `vbmeta` не трогать.
 - **Из TWRP (adb):** залить образ в `/tmp` и сделать
   `dd if=/tmp/boot-gta8.img of=/dev/block/mmcblk0p37 bs=1M conv=fsync` (boot),
-  `mmcblk0p39` (dtbo), `mmcblk0p26` (vbmeta).
+  `mmcblk0p39` (dtbo). TWRP должен оставаться установленным в `recovery` —
+  без него бутлуп.
 - **С работающего pmOS по SSH:** залить образ через `scp` в `/tmp` и
   `sudo dd if=/tmp/boot-gta8.img of=/dev/disk/by-partlabel/boot bs=1M conv=fsync`, затем `sudo reboot`.
 - **Откат:** прошить стоковый `boot` тем же способом.
-- `dtbo` и `vbmeta` заменяются один раз на `images/dtbo-noop.img` и
-  `images/vbmeta-disabled.img`; после этого не трогаются.
+- `dtbo` заменяется один раз на `images/dtbo-noop.img`; после этого не трогается.
+  `vbmeta` не трогается, TWRP остаётся в `recovery`.
 
 ## План работ
 
@@ -142,7 +145,7 @@ cd /path/to/repo
 - [x] Бэкап текущих разделов и файлов pmOS
 - [x] Первая сборка (`UMS512_UEFI.fd` 16 МиБ)
 - [x] Прошивка `boot` и проверка на устройстве: UEFI/SimpleInit-интерфейс загружается на экране 1200×1920
-- [x] Образы: `images/boot-gta8.img`, `images/boot-pmos-ums.img`, `images/dtbo-noop.img`, `images/vbmeta-disabled.img`
+- [x] Образы: `images/boot-gta8.img`, `images/boot-pmos-ums.img`, `images/dtbo-noop.img`; TWRP в `recovery` обязателен (без него бутлуп)
 - [x] Windows 11 ARM64 25H2 установлена и загружается с eMMC; eMMC (`sprdsdhc`), тач (`gta8himax`), батарея (`gta8batt`), CPU DVFS/CPPC (`gta8ppm`) работают
 - [x] Скрипты установки Windows: `tools/install/`
 - [x] Wi‑Fi/UWE5622 bring-up до Stage 9 (`gta8wcn` + `gta8sdio`); полноценный Wi‑Fi-стек (WiFiCx/WDI) не начат, разработка приостановлена

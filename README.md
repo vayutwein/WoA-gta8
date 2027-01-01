@@ -22,7 +22,10 @@ UEFI-порт, исходники и скрипты сборки/подписи 
 | [`images/boot-gta8.img`](images/boot-gta8.img) | 64 МиБ | `CD7A7E4DFB21B6A9427896D0573B3D982C53BC43FC7E6D1059F9A34E9ACE9506` | UEFI EDK2 (BootShim + FD) для раздела `boot` / `mmcblk0p37` |
 | [`images/boot-pmos-ums.img`](images/boot-pmos-ums.img) | 64 МиБ | `FD042D391C47A87CC9AB220FE2A5E3381452AD3EAC994170B8558324BB2BAC8C` | Linux/pmOS UMS-образ: экспортирует eMMC как USB Mass Storage `GTA8EMMC0001`; нужен для разметки, установки Windows, офлайн-драйверов и логов |
 | [`images/dtbo-noop.img`](images/dtbo-noop.img) | 8 МиБ | `A588F14A22AD44928EE733E715AFD5AAD973A72CF966CA4871BE5C1CCD31CBCF` | Пустой DTBO overlay (`board_id 0x1100`) для `dtbo` / `mmcblk0p39`; без него LK подмешивает стоковый Android overlay и портит DT |
-| [`images/vbmeta-disabled.img`](images/vbmeta-disabled.img) | 4 КиБ | `E9F0F23CF362FD9ED921EF7DA04716E987370949CEF7480D26AFC60FD761BF5B` | `vbmeta` с флагом отключения верификации (AVB flags=2) для `vbmeta` / `mmcblk0p26` |
+
+> **Обязательно должен быть установлен TWRP** (раздел `recovery`, `mmcblk0p38`).
+> Без TWRP планшет уходит в бутлуп. Раздел `vbmeta` (`mmcblk0p26`) не трогайте:
+> самодельный `vbmeta-disabled` (AVB flags=2) приводит к бутлупу.
 
 `boot-pmos-ums.img` — служебный образ, а не полноценная Linux-система для
 повседневной работы: он загружает initramfs pmOS с хуком `10-ums.sh`, который
@@ -70,7 +73,7 @@ Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin
 ## Структура репозитория
 
 ```
-images/                                готовые образы: UEFI, UMS, dtbo-noop, vbmeta-disabled
+images/                                готовые образы: UEFI, UMS, dtbo-noop
 Platform/Samsung/ums512/gta8/          UEFI-порт платы (DSC/FDF, DXE-драйверы, Firmware)
   Windows/
     sprdsdhc/                          eMMC Storport miniport
@@ -86,7 +89,6 @@ configs/devices/gta8.conf              конфиг сборки
 tools/pack-bootimg-gta8.sh             упаковка UEFI boot-образа (Android boot + AVB hash footer)
 tools/make-pmos-ums-gta8.sh            пересборка UMS-образа из pmOS boot image
 tools/make-dtbo-noop-gta8.sh           сборка dtbo-noop.img (dtbo-noop.dts + AVB)
-tools/make-vbmeta-disabled-gta8.sh     сборка vbmeta-disabled.img
 tools/install/                         разметка eMMC, применение ISO Windows, offline-настройка, BCD
 docs/PORTING-gta8.md                   аппаратные заметки и план портирования (рус.)
 out/                                   артефакты сборки, логи, прошивки — в git не входит
@@ -153,6 +155,8 @@ powershell -ExecutionPolicy Bypass -File sign.ps1
 
 - разблокированный загрузчик и доступ к разделам (Heimdall из Download mode или
   TWRP с adb);
+- **установленный TWRP** в разделе `recovery` (`mmcblk0p38`) — обязательное
+  условие, без него планшет уходит в бутлуп;
 - Windows 11 ARM64 ISO (например, 25H2 en-US) — в репозиторий не входит;
 - собранные и подписанные драйверы в `signed/` (минимум `sprdsdhc`);
 - `avbtool.py` — только если пересобираете образы;
@@ -161,15 +165,16 @@ powershell -ExecutionPolicy Bypass -File sign.ps1
 
 Порядок:
 
-1. **Бэкап стока.** Сохраните оригинальные `boot` (`mmcblk0p37`), `dtbo`
-   (`mmcblk0p39`) и `vbmeta` (`mmcblk0p26`), например через TWRP:
+1. **Бэкап стока.** Сохраните оригинальные `boot` (`mmcblk0p37`) и `dtbo`
+   (`mmcblk0p39`), например через TWRP:
    `adb shell 'dd if=/dev/block/mmcblk0p37 of=/tmp/boot-stock.img'` + `adb pull`.
 
-2. **Подготовка разделов загрузки.** Запишите `dtbo-noop.img` в `dtbo`
-   (`mmcblk0p39`), `vbmeta-disabled.img` в `vbmeta` (`mmcblk0p26`) и образ
-   текущего режима в `boot` (`mmcblk0p37`). Для установки Windows в `boot`
-   временно пишется `images/boot-pmos-ums.img`; после установки туда
-   возвращается `images/boot-gta8.img`.
+2. **Подготовка разделов загрузки.** Убедитесь, что **TWRP установлен** в
+   `recovery` (`mmcblk0p38`) — без него бутлуп. Запишите `dtbo-noop.img` в
+   `dtbo` (`mmcblk0p39`) и образ текущего режима в `boot` (`mmcblk0p37`). Для
+   установки Windows в `boot` временно пишется `images/boot-pmos-ums.img`;
+   после установки туда возвращается `images/boot-gta8.img`. Раздел `vbmeta`
+   (`mmcblk0p26`) не трогайте.
 
    Из Download mode (Heimdall; после `--no-reboot` следующая команда требует
    `--resume` либо переподключения USB):
@@ -177,7 +182,6 @@ powershell -ExecutionPolicy Bypass -File sign.ps1
    ```
    heimdall print-pit --no-reboot
    heimdall flash --dtbo        images/dtbo-noop.img
-   heimdall flash --vbmeta      images/vbmeta-disabled.img
    heimdall flash --boot        images/boot-pmos-ums.img
    ```
 
@@ -185,15 +189,15 @@ powershell -ExecutionPolicy Bypass -File sign.ps1
 
    ```
    adb push images/dtbo-noop.img /tmp/
-   adb push images/vbmeta-disabled.img /tmp/
    adb push images/boot-pmos-ums.img /tmp/
    adb shell 'dd if=/tmp/dtbo-noop.img of=/dev/block/mmcblk0p39 bs=1M && \
-              dd if=/tmp/vbmeta-disabled.img of=/dev/block/mmcblk0p26 bs=1M && \
               dd if=/tmp/boot-pmos-ums.img of=/dev/block/mmcblk0p37 bs=1M && sync'
    ```
 
-   **Не заливайте пустой/нулевой vbmeta** — это кирпич. Если `dtbo`/`vbmeta`
-   уже были заменены ранее, повторять их не нужно.
+   **TWRP обязателен** — без установленного TWRP планшет уходит в бутлуп.
+   **Не прошивайте самодельный `vbmeta-disabled`** (и тем более пустой/нулевой
+   vbmeta) — это тоже приводит к бутлупу; стоковый `vbmeta` оставьте как есть.
+   Если `dtbo` уже был заменён ранее, повторять не нужно.
 
 3. **UMS-сеанс.** Перезагрузите планшет в загрузочный образ из `boot`
    (`boot-pmos-ums.img`). На ПК появится USB-диск `GTA8EMMC0001`. Если диск не
@@ -281,9 +285,6 @@ powershell -ExecutionPolicy Bypass -File sign.ps1
 
 # dtbo-noop.img (dtc + DT table + AVB hash footer, 8 MiB)
 ./tools/make-dtbo-noop-gta8.sh
-
-# vbmeta-disabled.img (avbtool make_vbmeta_image --flags 2, 4 KiB)
-./tools/make-vbmeta-disabled-gta8.sh
 ```
 
 Исходный pmOS boot image можно получить из сборки/установки
