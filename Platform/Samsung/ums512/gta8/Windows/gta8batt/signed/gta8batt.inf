@@ -1,0 +1,60 @@
+;
+; gta8batt.inf - Battery/charger miniport driver for GTA8 (SM-X200)
+; ACPI\SPRD0033 (DSDT device CHG0 under I2C4). TI BQ25890 charger on AP
+; I2C4 (0x70700000, addr 0x6a) and SC2730 fuel gauge via ADI.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Battery
+ClassGuid   = {72631e54-78a4-11d0-bcf7-00aa00b7b32a}
+Provider    = %ProviderName%
+CatalogFile = gta8batt.cat
+DriverVer   = 12/30/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+gta8batt.sys = 1,,
+
+[Manufacturer]
+%ProviderName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = Gta8Batt_Inst, ACPI\SPRD0033
+
+[Gta8Batt_Inst.NT]
+CopyFiles = Gta8Batt_CopyFiles
+Include   = battery.inf
+Needs     = Battery_Inst
+
+[Gta8Batt_CopyFiles]
+gta8batt.sys
+
+[Gta8Batt_Inst.NT.Services]
+AddService = gta8batt, %SPSVCINST_ASSOCSERVICE%, Gta8Batt_Service_Inst
+
+[Gta8Batt_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\gta8batt.sys
+
+[Gta8Batt_Inst.NT.Wdf]
+KmdfService = gta8batt, Gta8Batt_wdfsect
+
+[Gta8Batt_wdfsect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+SPSVCINST_ASSOCSERVICE = 0x00000002
+ProviderName = "Project Silicium"
+DiskName     = "GTA8 Battery Driver Disk"
+DeviceDesc   = "GTA8 Battery and BQ25890 Charger"
+ServiceDesc  = "GTA8 Battery and Charger Driver"

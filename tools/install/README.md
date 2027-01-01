@@ -5,10 +5,12 @@
 Запускать из PowerShell с правами администратора (или через
 `sudo.exe -N powershell -NoProfile -ExecutionPolicy Bypass -File <script>`).
 
-Перед установкой соберите и подпишите драйверы (`build.sh` + `sign.ps1` в
-каталогах `Platform/Samsung/ums512/gta8/Windows/*`). Для установки нужны
-как минимум `sprdsdhc`; `gta8himax`, `gta8batt`, `gta8ppm`, `gta8sdio`
-ставятся, если есть подписанные файлы в `signed/`. `gta8wcn` ставится
+Готовые собранные и подписанные драйверы уже лежат в репозитории в
+`Platform/Samsung/ums512/gta8/Windows/<driver>/signed/` (`*.sys`, `*.inf`,
+`*.cat`, `gta8_test.cer`), поэтому перед установкой пересобирать их не нужно.
+Пересборка и подпись (`build.sh` + `sign.ps1`) требуются только после изменения
+исходников. Для установки нужны как минимум `sprdsdhc`; `gta8himax`,
+`gta8batt`, `gta8ppm`, `gta8sdio` ставятся из `signed/`. `gta8wcn` ставится
 опционально (нужен `out/firmware/wcnmodem.bin`, в репозиторий не входит).
 
 **TWRP обязателен** — он должен быть установлен в раздел `recovery`

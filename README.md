@@ -117,6 +117,12 @@ cd /path/to/repo
 
 ## Сборка и подпись драйверов Windows
 
+Готовые собранные и подписанные драйверы уже лежат в репозитории в
+`Platform/Samsung/ums512/gta8/Windows/<driver>/signed/` (с тестовым
+сертификатом `gta8_test.cer`) — для установки пересобирать их не требуется,
+`tools/install/winprep-2-configure.ps1` берёт их оттуда. Пересборка нужна
+только после изменения исходников.
+
 Нужны WDK 10.0.26100.0 (заголовки/библиотеки ARM64 KM; для `gta8himax`/`gta8wcn`
 — KMDF 1.15), `clang-15` с `--driver-mode=cl --target=aarch64-pc-windows-msvc`
 и `lld-link-15` (WSL). Путь к WDK передаётся переменной `WDK` (в скриптах есть
