@@ -44,6 +44,7 @@ Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin
 | Тачскрин Himax HX83102E — [`gta8himax`](Platform/Samsung/ums512/gta8/Windows/gta8himax/README.md) | VHF HID multi-touch, 10 пальцев, r5 |
 | Батарея/зарядка BQ25890 — [`gta8batt`](Platform/Samsung/ums512/gta8/Windows/gta8batt/README.md) | KMDF battery miniport, r4; состояние заряда/питания видно в Windows |
 | CPU DVFS / CPPC до 2002 МГц — [`gta8ppm`](Platform/Samsung/ums512/gta8/Windows/gta8ppm/README.md) | Аппаратный DVFS (2×A75 + 6×A55) + счётчики CPPC, r3 |
+| Дисплей WDDM display-only — [`gta8gpu`](Platform/Samsung/ums512/gta8/Windows/gta8gpu/README.md) | KMDOD-адаптер на кадровом буфере LK/UEFI 1200×1920 (`ACPI\GTA8003`), работает (один дисплей, повороты 0/90/180/270°). Ускорения Mali‑G52 нет |
 | SDIO1 хост — [`gta8sdio`](Platform/Samsung/ums512/gta8/Windows/gta8sdio/README.md) | SDHost-минипорт, High Speed 50 МГц, ACPI `GTA8002` |
 | UWE5622 bring-up — [`gta8wcn`](Platform/Samsung/ums512/gta8/Windows/gta8wcn/README.md) | Достигнута **Stage 9**: загрузка прошивки, синхронизация CP, `OPEN`, host-side WPA2‑PSK 4-way handshake, ARP-ответ шлюза. Это диагностический драйвер, **не** сетевой адаптер |
 | Цикл разработки | TWRP → UMS (`images/boot-pmos-ums.img`) → offline DISM/rawflash (`tools/`) → Windows → логи через TWRP (см. [`tools/README.md`](Platform/Samsung/ums512/gta8/Windows/tools/README.md)) |
@@ -63,7 +64,9 @@ Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin
 - **USB/MUSB host (OTG)** — не начат; клавиатура/мышь/флешка в Windows не работают.
   Сетевого драйвера в Windows нет, логи забираются только через TWRP/UMS.
 - **Подсветка** — управление яркостью не реализовано; **аудио, датчики, камеры,
-  модем/сотовая связь, GPU-ускорение** — отсутствуют (Microsoft Basic Display).
+  модем/сотовая связь** — отсутствуют. **GPU-ускорение Mali‑G52** отсутствует:
+  `gta8gpu` — только display-only WDDM-адаптер (программный вывод в кадровый
+  буфер LK/UEFI), без рендера, DPU-модсета и подсветки.
 - **`powercfg /batteryreport` / `BatteryStaticData`** — ошибка `0x10d2`
   (полные статические данные батареи не отдаются).
 - **Ограничения upstream edk2-sprd** — в upstream README указана рекомендация
@@ -80,6 +83,7 @@ Platform/Samsung/ums512/gta8/          UEFI-порт платы (DSC/FDF, DXE-д
     gta8himax/                         тачскрин Himax HX83102E (VHF HID)
     gta8batt/                          батарея/зарядка BQ25890
     gta8ppm/                           CPPC/DVFS helper
+    gta8gpu/                           WDDM display-only (KMDOD), LK framebuffer
     gta8sdio/                          SDIO1 SDHost miniport
     gta8wcn/                           UWE5622 Wi‑Fi bring-up + WPA2 host handshake
     tools/                             скрипты цикла TWRP/UMS/деплой/диагностика/декодер логов
@@ -144,6 +148,7 @@ powershell -ExecutionPolicy Bypass -File sign.ps1
 [`gta8himax`](Platform/Samsung/ums512/gta8/Windows/gta8himax/README.md) (KMDF 1.15, `vhfkm.lib`),
 [`gta8batt`](Platform/Samsung/ums512/gta8/Windows/gta8batt/README.md) (KMDF battery miniport),
 [`gta8ppm`](Platform/Samsung/ums512/gta8/Windows/gta8ppm/README.md) (WDM helper),
+[`gta8gpu`](Platform/Samsung/ums512/gta8/Windows/gta8gpu/README.md) (WDDM display-only, `displib.lib`),
 [`gta8sdio`](Platform/Samsung/ums512/gta8/Windows/gta8sdio/README.md) (SDHost, `sdport.lib`),
 [`gta8wcn`](Platform/Samsung/ums512/gta8/Windows/gta8wcn/README.md) (KMDF 1.15 + WDM lower filter, `sdbus.lib`).
 

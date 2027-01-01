@@ -151,6 +151,27 @@ public static class Gta8Pwr {
   $arr | ForEach-Object { Write-Output ("cpu" + $_.Number + " MaxMhz=" + $_.MaxMhz + " CurrentMhz=" + $_.CurrentMhz + " MhzLimit=" + $_.MhzLimit + " MaxIdle=" + $_.MaxIdleState + " CurIdle=" + $_.CurrentIdleState) }
 } catch { Write-Output ("power info failed: " + $_.Exception.Message) }
 
+Sec 'gta8gpu display diag'
+& reg query 'HKLM\SYSTEM\CurrentControlSet\Enum\ACPI\GTA8003' /s 2>&1 | ForEach-Object { Write-Output $_ }
+& reg query 'HKLM\SYSTEM\CurrentControlSet\Services\gta8gpu' /s 2>&1 | ForEach-Object { Write-Output $_ }
+& sc.exe query gta8gpu 2>&1 | ForEach-Object { Write-Output $_ }
+& sc.exe qc gta8gpu 2>&1 | ForEach-Object { Write-Output $_ }
+try {
+  Get-PnpDevice | Where-Object { $_.InstanceId -like 'ACPI\GTA8003*' -or $_.Class -eq 'Display' } | Format-Table Status,Class,FriendlyName,InstanceId,Problem -AutoSize | Out-String -Width 220 | Write-Output
+} catch { Write-Output ("gpu pnp query failed: " + $_.Exception.Message) }
+try {
+  Get-CimInstance Win32_VideoController | Select-Object Name,AdapterCompatibility,DriverVersion,VideoModeDescription,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate,Status | Format-List | Out-String | Write-Output
+} catch { Write-Output ("video controller query failed: " + $_.Exception.Message) }
+if (Test-Path 'C:\gta8_gpu.log') {
+  $g = Get-Content 'C:\gta8_gpu.log' -ErrorAction SilentlyContinue
+  Write-Output ("gpu log lines={0} bytes={1}" -f @($g).Count, (Get-Item 'C:\gta8_gpu.log').Length)
+  $g | Select-Object -Last 80 | ForEach-Object { Write-Output $_ }
+} else { Write-Output 'no C:\gta8_gpu.log' }
+if (Test-Path 'C:\Windows\INF\setupapi.dev.log') {
+  Write-Output '--- setupapi gta8gpu/GTA8003 ---'
+  Select-String -Path 'C:\Windows\INF\setupapi.dev.log' -Pattern 'gta8gpu|GTA8003' -Context 2,8 -ErrorAction SilentlyContinue | Select-Object -Last 12 | ForEach-Object { Write-Output $_.Line; $_.Context.PostContext | ForEach-Object { Write-Output $_ } }
+}
+
 Sec 'gta8sdio diag'
 & reg query 'HKLM\SYSTEM\CurrentControlSet\Services\gta8sdio' /s 2>&1 | ForEach-Object { Write-Output $_ }
 & sc.exe query gta8sdio 2>&1 | ForEach-Object { Write-Output $_ }

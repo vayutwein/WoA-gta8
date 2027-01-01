@@ -1,0 +1,59 @@
+;
+; gta8gpu.inf - GTA8 (SM-X200) WDDM display-only driver
+; ACPI\GTA8003 (DSDT device GPU0). Stage 1: LK/UEFI framebuffer 1200x1920.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Display
+ClassGuid   = {4d36e968-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = gta8gpu.cat
+DriverVer   = 01/01/2027,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+Gta8Gpu_CopyFiles = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+gta8gpu.sys = 1,,,
+
+[Manufacturer]
+%ProviderName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = Gta8Gpu_Inst, ACPI\GTA8003
+
+[Gta8Gpu_Inst]
+FeatureScore = F9
+CopyFiles = Gta8Gpu_CopyFiles
+AddReg = Gta8Gpu_AddReg
+
+[Gta8Gpu_AddReg]
+; dxgkrnl's DpiAddDevice reads SoftGPUAdapter (REG_DWORD != 0) from the
+; adapter's driver key and sets the context flag that lets a display-only
+; adapter enumerate its video-output child without the BasicDisplay/ACPI
+; auto-post checks.
+HKR,,SoftGPUAdapter,0x00010001,1
+
+[Gta8Gpu_CopyFiles]
+gta8gpu.sys
+
+[Gta8Gpu_Inst.Services]
+AddService = gta8gpu, 0x00000002, Gta8Gpu_Service_Inst
+
+[Gta8Gpu_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\gta8gpu.sys
+
+[Strings]
+ProviderName = "Project Silicium"
+DiskName     = "GTA8 WDDM Display Driver Disk"
+DeviceDesc   = "GTA8 WDDM Display-Only Adapter (UMS512 / LK framebuffer)"
+ServiceDesc  = "GTA8 WDDM Display-Only Driver"

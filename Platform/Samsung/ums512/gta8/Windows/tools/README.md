@@ -42,9 +42,10 @@ Common switches: `-BuildWcn`, `-BuildSdio`, `-DeploySdio`, `-NoDeploy`,
 |---|---|
 | `gta8_ums_offline_driver_wcn.ps1` | DISM-add `gta8wcn` (and filter) from `gta8wcn/signed`, copy `out/firmware/wcnmodem.bin` → `W:\Windows\System32\drivers\gcn\wcnmodem.bin`, remove stale service/enum keys, report hashes. |
 | `gta8_ums_offline_driver_sdio.ps1` | DISM-add `gta8sdio` from `gta8sdio/signed`, copy the `.sys` to `System32\drivers`, report hashes. |
+| `gta8_ums_offline_driver_gpu.ps1` | DISM-add `gta8gpu` (WDDM display-only) from `gta8gpu/signed`, copy the `.sys` to `System32\drivers`, report hashes (requires UEFI DSDT with `ACPI\GTA8003`). |
 | `gta8_ums_setup.ps1` | Stage agent (`gta8_agent.cmd`, `gta8_mount.ps1`) into the offline Windows image, auto-logon, disable UAC, install Himax touch driver package on ESP. Development convenience only. |
 | `gta8_ums_set_params.ps1` | Write `HKLM\...\Services\gta8wcn\Parameters` values from `ums_params.txt` into the offline SYSTEM hive (`name=0x...` or `name=str:value`; strings are partially masked in the log, but the final `reg query` dump contains them in clear — do not publish `out/`). |
-| `gta8_ums_wcn_deploy.ps1`, `gta8_ums_sdio_deploy.ps1`, `gta8_ums_flash_boot.ps1` | Elevated wrappers: offline driver install + rawflash of `images/boot-gta8.img`, with `UMS_*_DEPLOY_DONE` markers. |
+| `gta8_ums_wcn_deploy.ps1`, `gta8_ums_sdio_deploy.ps1`, `gta8_ums_gpu_deploy.ps1`, `gta8_ums_flash_boot.ps1` | Elevated wrappers: offline driver install + rawflash of `images/boot-gta8.img`, with `UMS_*_DEPLOY_DONE` markers. |
 | `gta8_rawflash.ps1` | Safely write `images/boot-gta8.img` to the raw GPT `boot` partition of disk 4 (checks old/new SHA‑256, locks/dismounts volumes, reads back and verifies). `-DryRun`, `-ExpectedOld ''` override. |
 
 ## Device-side / diagnostics

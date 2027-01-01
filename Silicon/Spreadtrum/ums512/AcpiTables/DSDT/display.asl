@@ -90,3 +90,18 @@ Device (FBR0)
         Memory32Fixed (ReadWrite, 0x9EB0C000, 0x0012D000)
     })
 }
+
+// Unisoc UMS512 (Tiger T618) Mali-G52 MP2 GPU / display adapter.
+// Windows function driver gta8gpu.sys (ACPI\GTA8003) is a WDDM display-only
+// driver (KMDOD) that takes over the LK/UEFI framebuffer at 0x9E000000
+// (1200x1920 ARGB8888) through DxgkCbAcquirePostDisplayOwnership.
+Device (GPU0)
+{
+    Name (_HID, "GTA8003")
+    Name (_UID, Zero)
+
+    Method (_STA, 0, NotSerialized)
+    {
+        Return (0x0F)
+    }
+}
