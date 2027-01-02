@@ -23,6 +23,7 @@
 
 #include "BDD.hxx"
 #include "GpuInit.hxx"
+#include "Stage4Blob.h"
 
 #pragma code_seg("PAGE")
 
@@ -171,6 +172,20 @@
 #define MALI_TEST_JOB_VA           0x40000080ULL
 #define MALI_TEST_TARGET_VA        0x40001000ULL
 #define MALI_TEST_MAGIC            0xCAFEBABEUL
+
+// Stage 4: fullscreen red triangle render test into a 64x64 linear RGBA8888
+// render target (expected pixel value 0xFFFF0000).
+#define MALI_STAGE4_PT_PAGES       4UL
+#define MALI_STAGE4_BLOB_PAGES     (GTA8_STAGE4_BLOB_SIZE / MALI_TEST_PAGE_SIZE)
+#define MALI_STAGE4_HEAP_PAGES     (GTA8_STAGE4_HEAP_SIZE / MALI_TEST_PAGE_SIZE)
+#define MALI_STAGE4_HEAP_L3_INDEX  ((GTA8_STAGE4_HEAP_GPU_BASE - GTA8_STAGE4_GPU_BASE) / MALI_TEST_PAGE_SIZE)
+#define MALI_STAGE4_TOTAL_PAGES    (MALI_STAGE4_PT_PAGES + MALI_STAGE4_BLOB_PAGES + MALI_STAGE4_HEAP_PAGES)
+// R8G8B8A8_UNORM linear render target: bytes in memory are R,G,B,A, so an
+// opaque red pixel reads back as 0xFF0000FF in a little-endian 32-bit word.
+#define MALI_STAGE4_RED_PIXEL      0xFF0000FFUL
+#define MALI_STAGE4_PIXELS         (GTA8_STAGE4_RT_WIDTH * GTA8_STAGE4_RT_HEIGHT)
+#define MALI_JOB_INT_DONE_SLOTS    ((1UL << 0) | (1UL << 1))
+#define MALI_JOB_INT_ERR_SLOTS     ((1UL << 16) | (1UL << 17))
 
 static
 VOID
@@ -574,6 +589,366 @@ Cleanup:
 }
 
 static
+VOID
+Gta8TestMaliRender(
+    _In_ PUCHAR GpuBase)
+{
+    PVOID Mem = NULL;
+    ULONG64 PhysBase = 0;
+    ULONG ShaderPresentLo = 0;
+    ULONG ShaderPresentHi = 0;
+    ULONG TilerPresentLo = 0;
+    ULONG L2PresentLo = 0;
+    ULONG CoreMask = 0;
+    ULONG ShaderMask = 0;
+    ULONG TilerMask = 0;
+    ULONG L2Mask = 0;
+    BOOLEAN PowerOn = FALSE;
+    BOOLEAN MmuEnabled = FALSE;
+    BOOLEAN Success = FALSE;
+    ULONG Final = 0;
+
+    Gta8GpuLog("Mali stage4: begin render test");
+
+    ShaderPresentLo = Gta8ReadReg(GpuBase, MALI_GPU_SHADER_PRESENT_LO);
+    ShaderPresentHi = Gta8ReadReg(GpuBase, MALI_GPU_SHADER_PRESENT_HI);
+    TilerPresentLo = Gta8ReadReg(GpuBase, MALI_GPU_TILER_PRESENT_LO);
+    L2PresentLo = Gta8ReadReg(GpuBase, MALI_GPU_L2_PRESENT_LO);
+
+    if (L2PresentLo == 1UL)
+    {
+        CoreMask = 0xFFFFFFFFUL;
+    }
+    else
+    {
+        CoreMask = ~(L2PresentLo - 1UL) & (L2PresentLo - 2UL);
+    }
+    ShaderMask = ShaderPresentLo & CoreMask;
+    TilerMask = TilerPresentLo;
+    L2Mask = L2PresentLo & CoreMask;
+
+    // Allocate physically contiguous, uncached memory for page tables and the
+    // 64 KiB render blob (shaders, descriptors, jobs, tiler heap and RT).
+    PHYSICAL_ADDRESS Low;
+    PHYSICAL_ADDRESS High;
+    PHYSICAL_ADDRESS Boundary;
+    Low.QuadPart = 0;
+    High.QuadPart = (LONGLONG)0x000000FFFFFFFFFFULL;
+    Boundary.QuadPart = 0;
+    Mem = MmAllocateContiguousMemorySpecifyCache(
+        MALI_STAGE4_TOTAL_PAGES * MALI_TEST_PAGE_SIZE,
+        Low, High, Boundary, MmNonCached);
+    if (Mem == NULL)
+    {
+        Gta8GpuLog("Mali stage4: MmAllocateContiguousMemorySpecifyCache failed");
+        goto Cleanup;
+    }
+    RtlZeroMemory(Mem, MALI_STAGE4_TOTAL_PAGES * MALI_TEST_PAGE_SIZE);
+    PhysBase = MmGetPhysicalAddress(Mem).QuadPart & ~0xFFFULL;
+    Gta8GpuLog("Mali stage4: mem virt=%p phys=0x%08X%08X pages=%u blob=0x%X",
+               Mem, (ULONG)(PhysBase >> 32), (ULONG)PhysBase,
+               MALI_STAGE4_TOTAL_PAGES, GTA8_STAGE4_BLOB_SIZE);
+
+    volatile ULONG64 *L0 = (volatile ULONG64 *)((PUCHAR)Mem + 0 * MALI_TEST_PAGE_SIZE);
+    volatile ULONG64 *L1 = (volatile ULONG64 *)((PUCHAR)Mem + 1 * MALI_TEST_PAGE_SIZE);
+    volatile ULONG64 *L2 = (volatile ULONG64 *)((PUCHAR)Mem + 2 * MALI_TEST_PAGE_SIZE);
+    volatile ULONG64 *L3 = (volatile ULONG64 *)((PUCHAR)Mem + 3 * MALI_TEST_PAGE_SIZE);
+
+    ULONG64 LeafFlags = MALI_PTE_TYPE_BLOCK | MALI_PTE_HAP_READ |
+                        MALI_PTE_HAP_WRITE | MALI_PTE_SH_OS;
+    ULONG64 PteL1 = ((PhysBase + 1 * MALI_TEST_PAGE_SIZE) & MALI_PTE_ADDR_MASK) | MALI_PTE_TYPE_TABLE;
+    ULONG64 PteL2 = ((PhysBase + 2 * MALI_TEST_PAGE_SIZE) & MALI_PTE_ADDR_MASK) | MALI_PTE_TYPE_TABLE;
+    ULONG64 PteL3 = ((PhysBase + 3 * MALI_TEST_PAGE_SIZE) & MALI_PTE_ADDR_MASK) | MALI_PTE_TYPE_TABLE;
+
+    WRITE_REGISTER_ULONG64((volatile ULONG64 *)&L0[0], PteL1);
+    WRITE_REGISTER_ULONG64((volatile ULONG64 *)&L1[1], PteL2);
+    WRITE_REGISTER_ULONG64((volatile ULONG64 *)&L2[0], PteL3);
+    for (ULONG Page = 0; Page < MALI_STAGE4_BLOB_PAGES; ++Page)
+    {
+        ULONG64 Pte = ((PhysBase + (MALI_STAGE4_PT_PAGES + Page) * MALI_TEST_PAGE_SIZE) &
+                       MALI_PTE_ADDR_MASK) | LeafFlags;
+        WRITE_REGISTER_ULONG64((volatile ULONG64 *)&L3[Page], Pte);
+    }
+    for (ULONG Page = 0; Page < MALI_STAGE4_HEAP_PAGES; ++Page)
+    {
+        ULONG64 Pte = ((PhysBase + (MALI_STAGE4_PT_PAGES + MALI_STAGE4_BLOB_PAGES + Page) *
+                       MALI_TEST_PAGE_SIZE) & MALI_PTE_ADDR_MASK) | LeafFlags;
+        WRITE_REGISTER_ULONG64((volatile ULONG64 *)&L3[MALI_STAGE4_HEAP_L3_INDEX + Page], Pte);
+    }
+
+    // Map the generated blob at GPU VA 0x40000000.
+    RtlCopyMemory((PUCHAR)Mem + MALI_STAGE4_PT_PAGES * MALI_TEST_PAGE_SIZE,
+                  Gta8Stage4Blob, GTA8_STAGE4_BLOB_SIZE);
+    KeMemoryBarrier();
+
+    // Power on L2, shader cores and tiler.
+    Gta8WriteReg(GpuBase, MALI_GPU_JM_CONFIG, 0xFUL << 16);
+    Gta8WriteReg(GpuBase, MALI_GPU_L2_PWRON_LO, L2Mask);
+    BOOLEAN L2Ready = Gta8MaliWaitBitsEqual(GpuBase, MALI_GPU_L2_READY_LO, L2Mask, L2Mask, 100, &Final);
+    ULONG L2ReadyVal = Final;
+    Gta8WriteReg(GpuBase, MALI_GPU_SHADER_PWRON_LO, ShaderMask);
+    BOOLEAN ShaderReady = Gta8MaliWaitBitsEqual(GpuBase, MALI_GPU_SHADER_READY_LO, ShaderMask, ShaderMask, 100, &Final);
+    ULONG ShaderReadyVal = Final;
+    Gta8WriteReg(GpuBase, MALI_GPU_TILER_PWRON_LO, TilerMask);
+    BOOLEAN TilerReady = Gta8MaliWaitBitsEqual(GpuBase, MALI_GPU_TILER_READY_LO, TilerMask, TilerMask, 100, &Final);
+    ULONG TilerReadyVal = Final;
+    Gta8GpuLog("Mali stage4: power l2=%u(0x%X) shader=%u(0x%X) tiler=%u(0x%X)",
+               L2Ready ? 1u : 0u, L2ReadyVal,
+               ShaderReady ? 1u : 0u, ShaderReadyVal,
+               TilerReady ? 1u : 0u, TilerReadyVal);
+    if (!(L2Ready && ShaderReady && TilerReady))
+    {
+        goto Cleanup;
+    }
+    PowerOn = TRUE;
+
+    // Program AS0 with ARM MALI LPAE tables (blob pages mapped at 0x40000000).
+    Gta8WriteReg(GpuBase, MALI_MMU_INT_MASK, 0);
+    Gta8WriteReg(GpuBase, MALI_MMU_INT_CLEAR, 0xFFFFFFFFUL);
+    Gta8WriteReg(GpuBase, MALI_MMU_INT_CLEAR, 0xFFFFFFFFUL);
+    if (!Gta8MaliMmuFlushMem(GpuBase, 0, 100))
+    {
+        Gta8GpuLog("Mali stage4: MMU pre-enable FLUSH_MEM failed AS_STATUS=0x%08X",
+                   Gta8ReadReg(GpuBase, MALI_AS_STATUS(0)));
+        goto Cleanup;
+    }
+
+    ULONG64 Transtab = PhysBase | 3ULL | (1ULL << 2);
+    ULONG64 Memattr = 0x00888D88ULL;
+    Gta8WriteReg(GpuBase, MALI_AS_TRANSTAB_LO(0), (ULONG)Transtab);
+    Gta8WriteReg(GpuBase, MALI_AS_TRANSTAB_HI(0), (ULONG)(Transtab >> 32));
+    Gta8WriteReg(GpuBase, MALI_AS_MEMATTR_LO(0), (ULONG)Memattr);
+    Gta8WriteReg(GpuBase, MALI_AS_MEMATTR_HI(0), (ULONG)(Memattr >> 32));
+    Gta8WriteReg(GpuBase, MALI_AS_TRANSCFG_LO(0), 0UL);
+    Gta8WriteReg(GpuBase, MALI_AS_TRANSCFG_HI(0), 0UL);
+    if (!Gta8MaliMmuCommand(GpuBase, 0, MALI_AS_COMMAND_UPDATE, 100))
+    {
+        Gta8GpuLog("Mali stage4: MMU UPDATE(enable) failed AS_STATUS=0x%08X",
+                   Gta8ReadReg(GpuBase, MALI_AS_STATUS(0)));
+        goto Cleanup;
+    }
+    MmuEnabled = TRUE;
+
+    // Submit vertex+tiler chain on JS1. The fragment job reads the tiler
+    // heap, so wait for the vertex+tiler chain to finish before submitting
+    // the fragment job on JS0 (Mesa gets this ordering from implicit BO
+    // fences in the kernel).
+    Gta8WriteReg(GpuBase, MALI_JOB_INT_MASK, 0);
+    Gta8WriteReg(GpuBase, MALI_JOB_INT_CLEAR, 0x00070007UL);
+    ULONG Js0CmdNext = Gta8ReadReg(GpuBase, MALI_JS_COMMAND_NEXT(0));
+    ULONG Js1CmdNext = Gta8ReadReg(GpuBase, MALI_JS_COMMAND_NEXT(1));
+    if (Js0CmdNext != 0 || Js1CmdNext != 0)
+    {
+        Gta8GpuLog("Mali stage4: JS not idle js0_next=0x%08X js1_next=0x%08X",
+                   Js0CmdNext, Js1CmdNext);
+        goto Cleanup;
+    }
+
+    ULONG Cfg = 0UL |
+                MALI_JS_CONFIG_THREAD_PRI(8) |
+                MALI_JS_CONFIG_START_FLUSH_CLEAN_INVALIDATE |
+                MALI_JS_CONFIG_END_FLUSH_CLEAN_INVALIDATE |
+                MALI_JS_CONFIG_JOB_CHAIN_FLAG |
+                MALI_JS_CONFIG_ENABLE_FLUSH_REDUCTION;
+    ULONG64 VtcHead = GTA8_STAGE4_GPU_BASE + GTA8_STAGE4_VERTEX_JOB_OFFSET;
+    ULONG64 FragHead = GTA8_STAGE4_GPU_BASE + GTA8_STAGE4_FRAG_JOB_OFFSET;
+    ULONG FlushId1 = Gta8ReadReg(GpuBase, 0x0038UL);
+    Gta8WriteReg(GpuBase, MALI_JS_HEAD_NEXT_LO(1), (ULONG)(VtcHead & 0xFFFFFFFFULL));
+    Gta8WriteReg(GpuBase, MALI_JS_HEAD_NEXT_HI(1), (ULONG)(VtcHead >> 32));
+    Gta8WriteReg(GpuBase, MALI_JS_AFFINITY_NEXT_LO(1), ShaderPresentLo);
+    Gta8WriteReg(GpuBase, MALI_JS_AFFINITY_NEXT_HI(1), ShaderPresentHi);
+    Gta8WriteReg(GpuBase, MALI_JS_CONFIG_NEXT(1), Cfg);
+    Gta8WriteReg(GpuBase, MALI_JS_FLUSH_ID_NEXT(1), FlushId1);
+    Gta8WriteReg(GpuBase, MALI_JS_COMMAND_NEXT(1), MALI_JS_COMMAND_START);
+
+    ULONG RawStat = 0;
+    for (ULONG i = 0; i < 2000; ++i)
+    {
+        RawStat = Gta8ReadReg(GpuBase, MALI_JOB_INT_RAWSTAT);
+        if (((RawStat & (1UL << 1)) != 0) ||
+            ((RawStat & MALI_JOB_INT_ERR_SLOTS) != 0))
+        {
+            break;
+        }
+        KeStallExecutionProcessor(1000);
+    }
+    BOOLEAN VtcDone = (RawStat & (1UL << 1)) != 0;
+    BOOLEAN VtcErr = (RawStat & MALI_JOB_INT_ERR_SLOTS) != 0;
+    volatile ULONG *Heap = (volatile ULONG *)((PUCHAR)Mem +
+        (MALI_STAGE4_PT_PAGES + MALI_STAGE4_BLOB_PAGES) * MALI_TEST_PAGE_SIZE);
+    Gta8GpuLog("Mali stage4: vtc done=%u raw=0x%08X js1_status=0x%08X heap=%08X %08X %08X %08X",
+               VtcDone ? 1u : 0u, RawStat,
+               Gta8ReadReg(GpuBase, MALI_JS_STATUS(1)),
+               Heap[0], Heap[1], Heap[2], Heap[3]);
+    if (!VtcDone || VtcErr)
+    {
+        goto SkipFrag;
+    }
+
+    ULONG FlushId0 = Gta8ReadReg(GpuBase, 0x0038UL);
+    Gta8WriteReg(GpuBase, MALI_JS_HEAD_NEXT_LO(0), (ULONG)(FragHead & 0xFFFFFFFFULL));
+    Gta8WriteReg(GpuBase, MALI_JS_HEAD_NEXT_HI(0), (ULONG)(FragHead >> 32));
+    Gta8WriteReg(GpuBase, MALI_JS_AFFINITY_NEXT_LO(0), ShaderPresentLo);
+    Gta8WriteReg(GpuBase, MALI_JS_AFFINITY_NEXT_HI(0), ShaderPresentHi);
+    Gta8WriteReg(GpuBase, MALI_JS_CONFIG_NEXT(0), Cfg);
+    Gta8WriteReg(GpuBase, MALI_JS_FLUSH_ID_NEXT(0), FlushId0);
+    Gta8WriteReg(GpuBase, MALI_JS_COMMAND_NEXT(0), MALI_JS_COMMAND_START);
+    Gta8GpuLog("Mali stage4: submitted vtc=0x%08X%08X frag=0x%08X%08X cfg=0x%08X flush=%u/%u",
+               (ULONG)(VtcHead >> 32), (ULONG)VtcHead,
+               (ULONG)(FragHead >> 32), (ULONG)FragHead,
+               Cfg, FlushId1, FlushId0);
+
+    for (ULONG i = 0; i < 2000; ++i)
+    {
+        RawStat = Gta8ReadReg(GpuBase, MALI_JOB_INT_RAWSTAT);
+        if (((RawStat & (1UL << 0)) != 0) ||
+            ((RawStat & MALI_JOB_INT_ERR_SLOTS) != 0))
+        {
+            break;
+        }
+        KeStallExecutionProcessor(1000);
+    }
+SkipFrag:
+    BOOLEAN Done0 = (RawStat & (1UL << 0)) != 0;
+    BOOLEAN Done1 = (RawStat & (1UL << 1)) != 0;
+    BOOLEAN Err = (RawStat & MALI_JOB_INT_ERR_SLOTS) != 0;
+
+    volatile ULONG *Rt = (volatile ULONG *)((PUCHAR)Mem +
+        MALI_STAGE4_PT_PAGES * MALI_TEST_PAGE_SIZE + GTA8_STAGE4_RT_OFFSET);
+    ULONG GoodPixels = 0;
+    ULONG NonZeroPixels = 0;
+    ULONG FirstPixel = 0;
+    for (ULONG i = 0; i < MALI_STAGE4_PIXELS; ++i)
+    {
+        ULONG Value = READ_REGISTER_ULONG((volatile ULONG *)&Rt[i]);
+        if (i == 0)
+        {
+            FirstPixel = Value;
+        }
+        if (Value == MALI_STAGE4_RED_PIXEL)
+        {
+            ++GoodPixels;
+        }
+        if (Value != 0)
+        {
+            ++NonZeroPixels;
+        }
+    }
+    ULONG CenterPixel = READ_REGISTER_ULONG(
+        (volatile ULONG *)&Rt[(GTA8_STAGE4_RT_HEIGHT / 2) * GTA8_STAGE4_RT_WIDTH +
+                              (GTA8_STAGE4_RT_WIDTH / 2)]);
+    ULONG LastPixel = READ_REGISTER_ULONG(
+        (volatile ULONG *)&Rt[MALI_STAGE4_PIXELS - 1]);
+
+    Success = Done0 && Done1 && !Err && (GoodPixels == MALI_STAGE4_PIXELS);
+    Gta8GpuLog("Mali stage4: result done0=%u done1=%u err=%u success=%u",
+               Done0 ? 1u : 0u, Done1 ? 1u : 0u, Err ? 1u : 0u,
+               Success ? 1u : 0u);
+    Gta8GpuLog("Mali stage4: pixels good=%u/%u nonzero=%u first=0x%08X center=0x%08X last=0x%08X",
+               GoodPixels, MALI_STAGE4_PIXELS, NonZeroPixels,
+               FirstPixel, CenterPixel, LastPixel);
+    volatile ULONG *Pos = (volatile ULONG *)((PUCHAR)Mem +
+        MALI_STAGE4_PT_PAGES * MALI_TEST_PAGE_SIZE + GTA8_STAGE4_POSBUF_OFFSET);
+    Gta8GpuLog("Mali stage4: posbuf %08X %08X %08X %08X | %08X %08X %08X %08X | %08X %08X %08X %08X",
+               Pos[0], Pos[1], Pos[2], Pos[3],
+               Pos[4], Pos[5], Pos[6], Pos[7],
+               Pos[8], Pos[9], Pos[10], Pos[11]);
+    Gta8GpuLog("Mali stage4: jobint raw=0x%08X stat=0x%08X js_state=0x%08X mask=0x%08X",
+               RawStat, Gta8ReadReg(GpuBase, MALI_JOB_INT_STAT),
+               Gta8ReadReg(GpuBase, MALI_JOB_INT_JS_STATE),
+               Gta8ReadReg(GpuBase, MALI_JOB_INT_MASK));
+    Gta8GpuLog("Mali stage4: js0 status=0x%08X head=0x%08X tail=0x%08X",
+               Gta8ReadReg(GpuBase, MALI_JS_STATUS(0)),
+               Gta8ReadReg(GpuBase, MALI_JS_HEAD_LO(0)),
+               Gta8ReadReg(GpuBase, MALI_JS_TAIL_LO(0)));
+    Gta8GpuLog("Mali stage4: js1 status=0x%08X head=0x%08X tail=0x%08X",
+               Gta8ReadReg(GpuBase, MALI_JS_STATUS(1)),
+               Gta8ReadReg(GpuBase, MALI_JS_HEAD_LO(1)),
+               Gta8ReadReg(GpuBase, MALI_JS_TAIL_LO(1)));
+    Gta8GpuLog("Mali stage4: gpuint stat=0x%08X fault=0x%08X addr=0x%08X%08X",
+               Gta8ReadReg(GpuBase, MALI_GPU_INT_STAT),
+               Gta8ReadReg(GpuBase, MALI_GPU_FAULT_STATUS),
+               Gta8ReadReg(GpuBase, MALI_GPU_FAULT_ADDRESS_HI),
+               Gta8ReadReg(GpuBase, MALI_GPU_FAULT_ADDRESS_LO));
+    Gta8GpuLog("Mali stage4: as0 fault=0x%08X addr=0x%08X%08X mmuint=0x%08X",
+               Gta8ReadReg(GpuBase, MALI_AS_FAULTSTATUS(0)),
+               Gta8ReadReg(GpuBase, MALI_AS_FAULTADDRESS_HI(0)),
+               Gta8ReadReg(GpuBase, MALI_AS_FAULTADDRESS_LO(0)),
+               Gta8ReadReg(GpuBase, MALI_MMU_INT_STAT));
+
+Cleanup:
+    if (GpuBase != NULL)
+    {
+        Gta8WriteReg(GpuBase, MALI_JOB_INT_MASK, 0);
+        Gta8WriteReg(GpuBase, MALI_JOB_INT_CLEAR, 0x00070007UL);
+        Gta8WriteReg(GpuBase, MALI_MMU_INT_MASK, 0);
+        Gta8WriteReg(GpuBase, MALI_MMU_INT_CLEAR, 0xFFFFFFFFUL);
+
+        if (!Success)
+        {
+            Gta8WriteReg(GpuBase, MALI_JS_COMMAND_NEXT(0), MALI_JS_COMMAND_NOP);
+            Gta8WriteReg(GpuBase, MALI_JS_COMMAND(0), MALI_JS_COMMAND_HARD_STOP);
+            Gta8WriteReg(GpuBase, MALI_JS_COMMAND_NEXT(1), MALI_JS_COMMAND_NOP);
+            Gta8WriteReg(GpuBase, MALI_JS_COMMAND(1), MALI_JS_COMMAND_HARD_STOP);
+            KeStallExecutionProcessor(10000);
+        }
+
+        if (MmuEnabled)
+        {
+            BOOLEAN Flushed = Gta8MaliMmuFlushMem(GpuBase, 0, 100);
+            Gta8WriteReg(GpuBase, MALI_AS_TRANSTAB_LO(0), 0UL);
+            Gta8WriteReg(GpuBase, MALI_AS_TRANSTAB_HI(0), 0UL);
+            Gta8WriteReg(GpuBase, MALI_AS_MEMATTR_LO(0), 0UL);
+            Gta8WriteReg(GpuBase, MALI_AS_MEMATTR_HI(0), 0UL);
+            Gta8WriteReg(GpuBase, MALI_AS_TRANSCFG_LO(0), MALI_AS_TRANSCFG_UNMAPPED);
+            Gta8WriteReg(GpuBase, MALI_AS_TRANSCFG_HI(0), 0UL);
+            BOOLEAN Updated = Gta8MaliMmuCommand(GpuBase, 0, MALI_AS_COMMAND_UPDATE, 100);
+            Gta8GpuLog("Mali stage4: MMU disable flush=%u update=%u status=0x%08X",
+                       Flushed ? 1u : 0u, Updated ? 1u : 0u,
+                       Gta8ReadReg(GpuBase, MALI_AS_STATUS(0)));
+        }
+
+        Gta8WriteReg(GpuBase, MALI_GPU_INT_MASK, 0);
+        Gta8WriteReg(GpuBase, MALI_GPU_INT_CLEAR, MALI_GPU_IRQ_RESET_DONE);
+        Gta8WriteReg(GpuBase, MALI_GPU_CMD, MALI_GPU_CMD_SOFT_RESET);
+        BOOLEAN ResetDone = FALSE;
+        ULONG ResetRaw = 0;
+        for (ULONG i = 0; i < 100; ++i)
+        {
+            ResetRaw = Gta8ReadReg(GpuBase, MALI_GPU_INT_RAWSTAT);
+            if (ResetRaw & MALI_GPU_IRQ_RESET_DONE)
+            {
+                ResetDone = TRUE;
+                break;
+            }
+            KeStallExecutionProcessor(1000);
+        }
+        Gta8WriteReg(GpuBase, MALI_GPU_INT_CLEAR, 0xFFFFFFFFUL);
+        Gta8WriteReg(GpuBase, MALI_GPU_INT_MASK, 0);
+        Gta8GpuLog("Mali stage4: cleanup soft_reset done=%u raw=0x%08X",
+                   ResetDone ? 1u : 0u, ResetRaw);
+
+        if (PowerOn)
+        {
+            Gta8WriteReg(GpuBase, MALI_GPU_SHADER_PWROFF_LO, ShaderMask);
+            Gta8MaliWaitBitsClear(GpuBase, MALI_GPU_SHADER_PWRTRANS_LO, ShaderMask, 100, &Final);
+            Gta8WriteReg(GpuBase, MALI_GPU_TILER_PWROFF_LO, TilerMask);
+            Gta8MaliWaitBitsClear(GpuBase, MALI_GPU_TILER_PWRTRANS_LO, TilerMask, 100, &Final);
+            Gta8WriteReg(GpuBase, MALI_GPU_L2_PWROFF_LO, L2Mask);
+            Gta8MaliWaitBitsClear(GpuBase, MALI_GPU_L2_PWRTRANS_LO, L2Mask, 100, &Final);
+            Gta8GpuLog("Mali stage4: cores powered off");
+        }
+    }
+
+    if (Mem != NULL)
+    {
+        MmFreeContiguousMemory(Mem);
+    }
+
+    Gta8GpuLog("Mali stage4: done success=%u", Success ? 1u : 0u);
+}
+
+static
 _Ret_notnull_
 PVOID
 Gta8MapGpuRegion(
@@ -721,6 +1096,7 @@ Gta8ProbeMaliGpu(VOID)
                Gta8ReadReg(GpuBase, MALI_GPU_COHERENCY_FEAT));
 
     Gta8TestMaliMmuAndJob(GpuBase);
+    Gta8TestMaliRender(GpuBase);
 
     Gta8GpuLog("Mali probe: done");
 
