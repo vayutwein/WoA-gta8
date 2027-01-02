@@ -53,6 +53,7 @@ extern "C"
 #define EDID_V1_BLOCK_SIZE 128
 
 #include "BDD_ErrorLog.hxx"
+#include "GpuInit.hxx"
 
 #define MIN_WIDTH                    640
 #define MIN_HEIGHT                   480

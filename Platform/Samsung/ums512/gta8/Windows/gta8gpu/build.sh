@@ -38,7 +38,7 @@ compile() {
 }
 
 OBJS=()
-for src in BDD.cxx BDD_DDI.cxx BDD_DMM.cxx BDD_Util.cxx BltFuncs.cxx BltHw.cxx memory.cxx gta8_log.cxx; do
+for src in BDD.cxx BDD_DDI.cxx BDD_DMM.cxx BDD_Util.cxx BltFuncs.cxx BltHw.cxx memory.cxx gta8_log.cxx GpuInit.cxx; do
   obj="$OUT/${src%.cxx}.obj"
   compile "$HERE/$src" "$obj"
   OBJS+=("$obj")

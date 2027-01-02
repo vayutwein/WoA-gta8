@@ -19,7 +19,7 @@ UEFI-порт, исходники и скрипты сборки/подписи 
 
 | Файл | Размер | SHA‑256 | Назначение |
 |---|---|---|---|
-| [`images/boot-gta8.img`](images/boot-gta8.img) | 64 МиБ | `CD7A7E4DFB21B6A9427896D0573B3D982C53BC43FC7E6D1059F9A34E9ACE9506` | UEFI EDK2 (BootShim + FD) для раздела `boot` / `mmcblk0p37` |
+| [`images/boot-gta8.img`](images/boot-gta8.img) | 64 МиБ | `7BDEDD9995F3C31EA4E4DA023CD80FA2AFF07D5AA9FEF3D489A22E82E5F80C78` | UEFI EDK2 (BootShim + FD) для раздела `boot` / `mmcblk0p37` |
 | [`images/boot-pmos-ums.img`](images/boot-pmos-ums.img) | 64 МиБ | `FD042D391C47A87CC9AB220FE2A5E3381452AD3EAC994170B8558324BB2BAC8C` | Linux/pmOS UMS-образ: экспортирует eMMC как USB Mass Storage `GTA8EMMC0001`; нужен для разметки, установки Windows, офлайн-драйверов и логов |
 | [`images/dtbo-noop.img`](images/dtbo-noop.img) | 8 МиБ | `A588F14A22AD44928EE733E715AFD5AAD973A72CF966CA4871BE5C1CCD31CBCF` | Пустой DTBO overlay (`board_id 0x1100`) для `dtbo` / `mmcblk0p39`; без него LK подмешивает стоковый Android overlay и портит DT |
 
@@ -44,7 +44,7 @@ Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin
 | Тачскрин Himax HX83102E — [`gta8himax`](Platform/Samsung/ums512/gta8/Windows/gta8himax/README.md) | VHF HID multi-touch, 10 пальцев, r5 |
 | Батарея/зарядка BQ25890 — [`gta8batt`](Platform/Samsung/ums512/gta8/Windows/gta8batt/README.md) | KMDF battery miniport, r4; состояние заряда/питания видно в Windows |
 | CPU DVFS / CPPC до 2002 МГц — [`gta8ppm`](Platform/Samsung/ums512/gta8/Windows/gta8ppm/README.md) | Аппаратный DVFS (2×A75 + 6×A55) + счётчики CPPC, r3 |
-| Дисплей WDDM display-only — [`gta8gpu`](Platform/Samsung/ums512/gta8/Windows/gta8gpu/README.md) | KMDOD-адаптер на кадровом буфере LK/UEFI 1200×1920 (`ACPI\GTA8003`), работает (один дисплей, повороты 0/90/180/270°). Ускорения Mali‑G52 нет |
+| Дисплей WDDM display-only — [`gta8gpu`](Platform/Samsung/ums512/gta8/Windows/gta8gpu/README.md) | KMDOD-адаптер на кадровом буфере LK/UEFI 1200×1920 (`ACPI\GTA8003`), работает (один дисплей, повороты 0/90/180/270°). Stage 2: GPU_TOP/клоки/reset Mali‑G52 поднимаются, читается `GPU_ID=0x7402` и фичи; рендера/UMD ещё нет |
 | SDIO1 хост — [`gta8sdio`](Platform/Samsung/ums512/gta8/Windows/gta8sdio/README.md) | SDHost-минипорт, High Speed 50 МГц, ACPI `GTA8002` |
 | UWE5622 bring-up — [`gta8wcn`](Platform/Samsung/ums512/gta8/Windows/gta8wcn/README.md) | Достигнута **Stage 9**: загрузка прошивки, синхронизация CP, `OPEN`, host-side WPA2‑PSK 4-way handshake, ARP-ответ шлюза. Это диагностический драйвер, **не** сетевой адаптер |
 | Цикл разработки | TWRP → UMS (`images/boot-pmos-ums.img`) → offline DISM/rawflash (`tools/`) → Windows → логи через TWRP (см. [`tools/README.md`](Platform/Samsung/ums512/gta8/Windows/tools/README.md)) |
@@ -65,8 +65,9 @@ Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin
   Сетевого драйвера в Windows нет, логи забираются только через TWRP/UMS.
 - **Подсветка** — управление яркостью не реализовано; **аудио, датчики, камеры,
   модем/сотовая связь** — отсутствуют. **GPU-ускорение Mali‑G52** отсутствует:
-  `gta8gpu` — только display-only WDDM-адаптер (программный вывод в кадровый
-  буфер LK/UEFI), без рендера, DPU-модсета и подсветки.
+  `gta8gpu` — display-only WDDM-адаптер (программный вывод в кадровый буфер
+  LK/UEFI) плюс Stage 2-пробник питания/клоков/reset и ID Mali‑G52; рендера,
+  UMD, DPU-модсета и подсветки нет.
 - **`powercfg /batteryreport` / `BatteryStaticData`** — ошибка `0x10d2`
   (полные статические данные батареи не отдаются).
 - **Ограничения upstream edk2-sprd** — в upstream README указана рекомендация

@@ -70,6 +70,10 @@ NTSTATUS BASIC_DISPLAY_DRIVER::StartDevice(_In_  DXGK_START_INFO*   pDxgkStartIn
     // Ignore return value, since it's not the end of the world if we failed to write these values to the registry
     RegisterHWInfo();
 
+    // Stage 2: bring up Mali-G52 power/clocks/reset and log its ID/features.
+    // This is diagnostic only and must never prevent the display from starting.
+    Gta8ProbeMaliGpu();
+
     // TODO: Uncomment the line below after updating the TODOs in the function CheckHardware
 //    Status = CheckHardware();
     if (!NT_SUCCESS(Status))

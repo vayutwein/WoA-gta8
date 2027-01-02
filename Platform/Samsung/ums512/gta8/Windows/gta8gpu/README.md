@@ -1,13 +1,17 @@
-# gta8gpu — WDDM display-only driver для Samsung Galaxy Tab A8 (gta8)
+# gta8gpu — WDDM display-only driver + Mali-G52 bring-up для Samsung Galaxy Tab A8 (gta8)
 
 Драйвер видеоподсистемы Windows 11 ARM64 для планшета **SM-X200 / UMS512
-(Tiger T618)**. Это **этап 1** («дисплейный» драйвер, KMDOD): WDDM-адаптер
+(Tiger T618)**. **Этап 1** — «дисплейный» драйвер (KMDOD): WDDM-адаптер
 забирает у UEFI/LK уже инициализированный кадровый буфер 1200×1920 и выводит
-рабочий стол/окна в него программной копией (PresentDisplayOnly). Ускорения
-Mali‑G52 пока нет — см. «Ограничения».
+рабочий стол/окна в него программной копией (PresentDisplayOnly). **Этап 2** —
+безопасный bring-up Mali‑G52: питание домена `GPU_TOP`, клоки GPU, снятие
+reset, soft-reset и чтение идентификации/фич GPU. Рендера/UMD пока нет — см.
+«Ограничения».
 
 - ACPI-устройство: `ACPI\GTA8003` (DSDT-устройство `GPU0`, см.
-  `Silicon/Spreadtrum/ums512/AcpiTables/DSDT/display.asl`)
+  `Silicon/Spreadtrum/ums512/AcpiTables/DSDT/display.asl`); `_CRS` отдаёт
+  Mali MMIO `0x60000000`, GPU APB `0x60100000`, AON APB `0x327D0000`,
+  PMU APB `0x327E0000` и IRQ 60
 - Режим: единственный — нативный **1200×1920** (портрет), 32 bpp, частота
   панели задана LK; другие режимы не рекламируются
 - Кадровый буфер: физический адрес `0x9E000000`, stride 4800 (`1200×4`),
@@ -30,13 +34,33 @@ Mali‑G52 пока нет — см. «Ограничения».
 | Вывод через LK/UEFI framebuffer 1200×1920 | Реализован (CPU blit dirty rects, синхронно) |
 | Программный поворот 0/90/180/270° | Реализован |
 | Режимы кроме 1200×1920 | Нет: DPU/DSI не перепрограммируются |
-| Mali‑G52 MP2 (шейдеры, render, UMD) | Нет; только строка `ChipType` в реестре |
+| Mali‑G52 bring-up (этап 2): `GPU_EB` + `GPU_TOP`, клоки, reset, ID/фичи | Работает на устройстве: `GPU_ID=0x74021000` (G52, product `0x7402`), `shader_present=0x3` (MP2), `tiler_present=0x1`, `l2_present=0x1`, `JS=0x7`, `MMU=0x2823` |
+| Mali‑G52 MP2 (шейдеры, render, UMD, прошивка/планировщик) | Нет; только чтение ID/фич и soft-reset |
 | Инициализация DPU/DSI, подсветка, аппаратный курсор | Нет |
 | Сон/гибернация (D3), горячее подключение | Нет (как у KMDOD-сэмпла) |
 
+### Этап 2 (`GpuInit.cxx`)
+
+В `StartDevice()` после регистрации HW info вызывается `Gta8ProbeMaliGpu()`.
+Последовательность взята из mainline `drivers/pmdomain/sprd`, `drivers/clk/sprd`
+и `drivers/gpu/drm/panfrost`:
+
+1. `AON_APB + 0x1000` ← `BIT(11)` — включаем gate `GPU_EB`;
+2. `PMU_APB + 0x2030` ← `GENMASK(25,24)` — снимаем force-shutdown домена
+   `GPU_TOP`, ждём 50 мс;
+3. `GPU_APB + 0x2000` ← `BIT(0)` — снимаем reset ядра GPU;
+4. `GPU_APB + 0x04/0x08/0x0C` — gate + mux/div: core/mem на 26 МГц (`ext-26m`,
+   mux 0, div 1), sys div 1;
+5. `GPU_INT_CLEAR/MASK`, `GPU_CMD=SOFT_RESET`, опрос `GPU_INT_RAWSTAT`
+   (`RESET_COMPLETED`), затем чтение `GPU_ID`, `L2/Core/Tiler/Mem/MMU/AS/JS`
+   и `shader/tiler/l2/stack_present`.
+
+Результат пишется в `C:\gta8_gpu.log`. После этапа 2 GPU остаётся включённым
+до следующей перезагрузки; DPU/дисплей не затрагиваются.
+
 Следующие этапы для полноценного GPU-драйвера: инициализация Mali‑G52
-(прошивка/планировщик заданий), полный WDDM KMD + UMD (рендер), аппаратный
-DPU-модсет и управление подсветкой.
+(прошивка/планировщик заданий/MMU), полный WDDM KMD + UMD (рендер),
+аппаратный DPU-модсет и управление подсветкой.
 
 ## Сборка
 

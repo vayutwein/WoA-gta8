@@ -92,16 +92,32 @@ Device (FBR0)
 }
 
 // Unisoc UMS512 (Tiger T618) Mali-G52 MP2 GPU / display adapter.
-// Windows function driver gta8gpu.sys (ACPI\GTA8003) is a WDDM display-only
-// driver (KMDOD) that takes over the LK/UEFI framebuffer at 0x9E000000
-// (1200x1920 ARGB8888) through DxgkCbAcquirePostDisplayOwnership.
+// Windows function driver gta8gpu.sys (ACPI\GTA8003) starts as a WDDM
+// display-only driver (KMDOD) taking over the LK/UEFI framebuffer at
+// 0x9E000000 (1200x1920 ARGB8888), and also owns the Mali-G52 MMIO,
+// GPU APB clock/reset controller, AON/PMU APB registers and GPU IRQ.
 Device (GPU0)
 {
     Name (_HID, "GTA8003")
     Name (_UID, Zero)
+    Name (_CCA, One)
 
     Method (_STA, 0, NotSerialized)
     {
         Return (0x0F)
     }
+
+    Name (_CRS, ResourceTemplate ()
+    {
+        // Mali-G52 GPU registers
+        Memory32Fixed (ReadWrite, 0x60000000, 0x00100000)
+        // GPU APB clock/reset controller (sprd,ums512-gpu-clk)
+        Memory32Fixed (ReadWrite, 0x60100000, 0x00003000)
+        // AON APB syscon (GPU_EB clock gate)
+        Memory32Fixed (ReadWrite, 0x327D0000, 0x00003000)
+        // PMU APB syscon (GPU_TOP power domain)
+        Memory32Fixed (ReadWrite, 0x327E0000, 0x00003000)
+        // GPU job/MMU/gpu interrupt (GIC SPI 60)
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 0x3C }
+    })
 }
