@@ -44,7 +44,7 @@ Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin
 | Тачскрин Himax HX83102E — [`gta8himax`](Platform/Samsung/ums512/gta8/Windows/gta8himax/README.md) | VHF HID multi-touch, 10 пальцев, r5 |
 | Батарея/зарядка BQ25890 — [`gta8batt`](Platform/Samsung/ums512/gta8/Windows/gta8batt/README.md) | KMDF battery miniport, r4; состояние заряда/питания видно в Windows |
 | CPU DVFS / CPPC до 2002 МГц — [`gta8ppm`](Platform/Samsung/ums512/gta8/Windows/gta8ppm/README.md) | Аппаратный DVFS (2×A75 + 6×A55) + счётчики CPPC, r3 |
-| Дисплей WDDM display-only — [`gta8gpu`](Platform/Samsung/ums512/gta8/Windows/gta8gpu/README.md) | KMDOD-адаптер на кадровом буфере LK/UEFI 1200×1920 (`ACPI\GTA8003`), работает (один дисплей, повороты 0/90/180/270°). Stage 2: GPU_TOP/клоки/reset Mali‑G52 поднимаются, читается `GPU_ID=0x7402` и фичи; рендера/UMD ещё нет |
+| Дисплей WDDM display-only — [`gta8gpu`](Platform/Samsung/ums512/gta8/Windows/gta8gpu/README.md) | KMDOD-адаптер на кадровом буфере LK/UEFI 1200×1920 (`ACPI\GTA8003`), работает (один дисплей, повороты 0/90/180/270°). Stage 2: GPU_TOP/клоки/reset Mali‑G52 поднимаются, читается `GPU_ID=0x7402` и фичи. Stage 3: MMU `ARM_MALI_LPAE` + `WRITE_VALUE` job на JS0 выполняются (`success=1`); рендера/UMD ещё нет |
 | SDIO1 хост — [`gta8sdio`](Platform/Samsung/ums512/gta8/Windows/gta8sdio/README.md) | SDHost-минипорт, High Speed 50 МГц, ACPI `GTA8002` |
 | UWE5622 bring-up — [`gta8wcn`](Platform/Samsung/ums512/gta8/Windows/gta8wcn/README.md) | Достигнута **Stage 9**: загрузка прошивки, синхронизация CP, `OPEN`, host-side WPA2‑PSK 4-way handshake, ARP-ответ шлюза. Это диагностический драйвер, **не** сетевой адаптер |
 | Цикл разработки | TWRP → UMS (`images/boot-pmos-ums.img`) → offline DISM/rawflash (`tools/`) → Windows → логи через TWRP (см. [`tools/README.md`](Platform/Samsung/ums512/gta8/Windows/tools/README.md)) |
@@ -66,8 +66,9 @@ Windows ISO (ARM64) и проприетарная прошивка `wcnmodem.bin
 - **Подсветка** — управление яркостью не реализовано; **аудио, датчики, камеры,
   модем/сотовая связь** — отсутствуют. **GPU-ускорение Mali‑G52** отсутствует:
   `gta8gpu` — display-only WDDM-адаптер (программный вывод в кадровый буфер
-  LK/UEFI) плюс Stage 2-пробник питания/клоков/reset и ID Mali‑G52; рендера,
-  UMD, DPU-модсета и подсветки нет.
+  LK/UEFI) плюс bring-up Mali‑G52 (Stage 2: питание/клоки/reset и ID/фичи;
+  Stage 3: MMU `ARM_MALI_LPAE` и `WRITE_VALUE` job на JS0); рендера, UMD,
+  DPU-модсета и подсветки нет.
 - **`powercfg /batteryreport` / `BatteryStaticData`** — ошибка `0x10d2`
   (полные статические данные батареи не отдаются).
 - **Ограничения upstream edk2-sprd** — в upstream README указана рекомендация

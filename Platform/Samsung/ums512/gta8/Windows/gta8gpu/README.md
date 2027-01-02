@@ -5,8 +5,10 @@
 забирает у UEFI/LK уже инициализированный кадровый буфер 1200×1920 и выводит
 рабочий стол/окна в него программной копией (PresentDisplayOnly). **Этап 2** —
 безопасный bring-up Mali‑G52: питание домена `GPU_TOP`, клоки GPU, снятие
-reset, soft-reset и чтение идентификации/фич GPU. Рендера/UMD пока нет — см.
-«Ограничения».
+reset, soft-reset и чтение идентификации/фич GPU. **Этап 3** — проверка MMU
+(`ARM_MALI_LPAE`) и очереди заданий: строится 4-уровневая таблица страниц,
+включается AS0 и на JS0 выполняется `WRITE_VALUE` job. Рендера/UMD пока нет —
+см. «Ограничения».
 
 - ACPI-устройство: `ACPI\GTA8003` (DSDT-устройство `GPU0`, см.
   `Silicon/Spreadtrum/ums512/AcpiTables/DSDT/display.asl`); `_CRS` отдаёт
@@ -35,7 +37,8 @@ reset, soft-reset и чтение идентификации/фич GPU. Рен�
 | Программный поворот 0/90/180/270° | Реализован |
 | Режимы кроме 1200×1920 | Нет: DPU/DSI не перепрограммируются |
 | Mali‑G52 bring-up (этап 2): `GPU_EB` + `GPU_TOP`, клоки, reset, ID/фичи | Работает на устройстве: `GPU_ID=0x74021000` (G52, product `0x7402`), `shader_present=0x3` (MP2), `tiler_present=0x1`, `l2_present=0x1`, `JS=0x7`, `MMU=0x2823` |
-| Mali‑G52 MP2 (шейдеры, render, UMD, прошивка/планировщик) | Нет; только чтение ID/фич и soft-reset |
+| Mali‑G52 MMU + job submit (этап 3): `ARM_MALI_LPAE`, AS0, JS0 `WRITE_VALUE` | Работает на устройстве: трансляция GPU VA `0x40000000` → PA, job выполнен (`done=1 err=0`, target `0xCAFEBABE`), без fault'ов |
+| Mali‑G52 MP2 (шейдеры, render, UMD, прошивка/планировщик) | Нет; только ID/фичи, soft-reset и минимальный `WRITE_VALUE` job |
 | Инициализация DPU/DSI, подсветка, аппаратный курсор | Нет |
 | Сон/гибернация (D3), горячее подключение | Нет (как у KMDOD-сэмпла) |
 
@@ -58,9 +61,38 @@ reset, soft-reset и чтение идентификации/фич GPU. Рен�
 Результат пишется в `C:\gta8_gpu.log`. После этапа 2 GPU остаётся включённым
 до следующей перезагрузки; DPU/дисплей не затрагиваются.
 
-Следующие этапы для полноценного GPU-драйвера: инициализация Mali‑G52
-(прошивка/планировщик заданий/MMU), полный WDDM KMD + UMD (рендер),
-аппаратный DPU-модсет и управление подсветкой.
+### Этап 3 (`Gta8TestMaliMmuAndJob` в `GpuInit.cxx`)
+
+Проверка трансляции Mali MMU и отправки задания без прошивки (mainline
+Panfrost для G52 прошивку не загружает):
+
+1. Выделяется физически непрерывная некэшируемая память
+   (`MmAllocateContiguousMemorySpecifyCache`, `MmNonCached`) под 4 таблицы
+   страниц, страницу job-цепочки и целевую страницу.
+2. Строится 4-уровневая таблица `ARM_MALI_LPAE` (4 КиБ, сдвиги 39/30/21/12):
+   GPU VA `0x40000000` → страница job, `0x40001000` → целевая страница;
+   leaf-PTE с `TYPE_BLOCK`, HAP read/write, `SH_OS`, атрибут NC (индекс 0).
+3. Включаются L2/шейдеры/тилер (`L2/SHADER/TILER_PWRON_LO`, опрос `*_READY_LO`),
+   для AS0 выполняется `FLUSH_MEM` (с `AS_LOCKADDR` + `AS_COMMAND_LOCK`),
+   пишутся `AS_TRANSTAB = pgd | TABLE | READ_INNER`,
+   `AS_MEMATTR = 0x00888D88`, `AS_TRANSCFG = ADRMODE_LEGACY` и `AS_COMMAND_UPDATE`.
+4. В странице job формируется 56-байтный `WRITE_VALUE` job (`is_64b`, тип 2,
+   `IMMEDIATE_32` в VA `0x40001000`) и запускается на JS0 с конфигом
+   Panfrost (AS0 в младших битах, приоритет 8, clean/invalidate flush,
+   `JOB_CHAIN_FLAG`, `ENABLE_FLUSH_REDUCTION`). Результат опрашивается по
+   `JOB_INT_RAWSTAT` (`done`/`err`), затем проверяется магия в целевой странице.
+5. В конце AS0 выключается (`TRANSCFG=UNMAPPED`, `UPDATE`), выполняется
+   soft-reset GPU и питание ядер снимается; память освобождается.
+
+Фактический лог этапа 3 на устройстве: `mem phys=0x17FDF8000`,
+`success=1 target=0xCAFEBABE`, `done=1 err=0`, `as0 fault=0`, `mmuint=0`,
+`MMU disable flush=1 update=1`, `cleanup soft_reset done=1`. Сбои не фатальны
+для дисплейного драйвера: тест ограничен таймаутами и всегда возвращает GPU
+в сброшенное состояние.
+
+Следующие этапы для полноценного GPU-драйвера: реальный рендер (шейдерные
+job'ы, прошивка/планировщик), полный WDDM KMD + UMD, аппаратный DPU-модсет и
+управление подсветкой.
 
 ## Сборка
 
